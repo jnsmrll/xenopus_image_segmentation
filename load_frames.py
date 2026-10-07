@@ -1,14 +1,32 @@
 import argparse
+import re
+from pathlib import Path
 
 import napari
 import numpy as np
 import tifffile
 
-CONTROL = "MAX_BFP ZO1_LifeACtmiRFP_Control _Embryo 1_73025_0002-1.tif"
-TEST = "MAX_BFP ZO1_LifeACtmiRFP_PAK4 N term _Embryo 1_73025-1.tif"
+DATA = Path("data")
+VIDEOS = sorted(DATA.glob("*.tif"))
+CONTROL = DATA / "MAX_BFP ZO1_LifeACtmiRFP_Control _Embryo 1_73025_0002-1.tif"
+TEST = DATA / "MAX_BFP ZO1_LifeACtmiRFP_PAK4 N term _Embryo 1_73025-1.tif"
 
 
-def load_stack(input: str) -> tuple[np.ndarray, dict]:
+def video_id(path: Path) -> str:
+    # Session date (73025 -> 0730), condition and embryo from the file name
+    name = path.name
+    session = "0" + re.search(r"_(7\d{4})", name).group(1)[:3]
+    condition = "PAK4" if "PAK" in name else "ctrl"
+    embryo = re.search(r"Embryo ?(\d+)", name).group(1)
+    return f"{session}_{condition}_E{embryo}"
+
+
+def videos(session: str | None = None) -> list[Path]:
+    # All videos, or only one imaging session ("0730" or "0726")
+    return [p for p in VIDEOS if session is None or video_id(p).startswith(session)]
+
+
+def load_stack(input: Path) -> tuple[np.ndarray, dict]:
     with tifffile.TiffFile(input) as tif:
         series = tif.series[0]
         assert series.axes == "TYX", f"unexpected axes {series.axes}"
@@ -21,7 +39,7 @@ def load_stack(input: str) -> tuple[np.ndarray, dict]:
     return stack, meta
 
 
-def is_grayscale(input: str) -> bool:
+def is_grayscale(input: Path) -> bool:
     with tifffile.TiffFile(input) as tif:
         series = tif.series[0]
         page = tif.pages[0]
@@ -47,8 +65,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(
         description="Control and Test TIFs if not defaulting"
     )
-    parser.add_argument("-c", "--control", type=str, help="Pass control TIF path")
-    parser.add_argument("-t", "--test", type=str, help="Pass test TIF path")
+    parser.add_argument("-c", "--control", type=Path, help="Pass control TIF path")
+    parser.add_argument("-t", "--test", type=Path, help="Pass test TIF path")
     args = parser.parse_args()
     if args.control:
         CONTROL = args.control
@@ -70,4 +88,4 @@ if __name__ == "__main__":
             scale=(meta["frame_interval_sec"], meta["um_per_px"], meta["um_per_px"]),
         )
     viewer.grid.enabled = True
-    # napari.run()
+    napari.run()
