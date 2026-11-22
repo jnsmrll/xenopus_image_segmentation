@@ -1,3 +1,6 @@
+"""Intensity range and image quality of all videos over time.
+Writes docs/intensity_hist.png, docs/intensity_quality.png and docs/dataset.csv."""
+
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -136,9 +139,7 @@ axes[-1].set_xlabel("time (min)")
 axes[0].legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1, 1))
 cnr_ax = axes[list(labels).index("CNR")]
 for vid, g in gt_cnr.items():
-    cnr_ax.plot(
-        minutes(vid, g["frames"]), g["CNR"], "o", color=shades[vid], mfc="none"
-    )
+    cnr_ax.plot(minutes(vid, g["frames"]), g["CNR"], "o", color=shades[vid], mfc="none")
 cnr_ax.plot([], [], "o", color="0.4", mfc="none", label="GT junction median")
 cnr_ax.legend(
     handles=cnr_ax.get_legend_handles_labels()[0][-1:],

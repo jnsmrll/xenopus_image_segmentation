@@ -15,9 +15,18 @@ TEST = DATA / "MAX_BFP ZO1_LifeACtmiRFP_PAK4 N term _Embryo 1_73025-1.tif"
 def video_id(path: Path) -> str:
     # Session date (73025 -> 0730), condition and embryo from the file name
     name = path.name
-    session = "0" + re.search(r"_(7\d{4})", name).group(1)[:3]
+    session_match = re.search(r"_(7\d{4})", name)
+    if session_match is None:
+        raise ValueError(f"Missing session date in filename: {name}")
+    session = "0" + session_match.group(1)[:3]
+
     condition = "PAK4" if "PAK" in name else "ctrl"
-    embryo = re.search(r"Embryo ?(\d+)", name).group(1)
+
+    embryo_match = re.search(r"Embryo ?(\d+)", name)
+    if embryo_match is None:
+        raise ValueError(f"Expected embryo group but got {embryo_match}")
+    embryo = embryo_match.group(1)
+
     return f"{session}_{condition}_E{embryo}"
 
 
@@ -59,6 +68,14 @@ def is_grayscale(input: Path) -> bool:
                 and np.array_equal(samples[1], samples[2])
             )
         return False
+
+
+def match_videos(vid: str) -> Path:
+    # Video ID such as "0730_PAK4_E1" -> its TIF path
+    path = next((p for p in VIDEOS if video_id(p) == vid), None)
+    if path is None:
+        raise ValueError(f"No video with ID {vid}")
+    return path
 
 
 if __name__ == "__main__":

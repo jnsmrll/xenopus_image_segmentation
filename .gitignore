@@ -8,11 +8,23 @@ wheels/
 
 # Virtual environments
 .venv
+.flake8
+.DS_Store
 
-# Data
+# Data: everything that shows the cells stays offline
+data/
+results/
+private/
 control/
 test/
-*.mov
-*.png
 *.tif
+*.mov
+*.mp4
+*.png
+*.pdf
 *.csv
+
+# Derived tables and plots for the README (no images of cells)
+!docs/*.csv
+!docs/*.png
+!docs/junction_profiles.pdf
