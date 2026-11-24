@@ -245,7 +245,7 @@ Findings:
 - **Bulbs are mostly harmless**: inside a cell they become a hole, on a junction they thicken it. Exception: a bulb hole can split an edge cell into two watershed seeds (see Watershed).
 - `apply_hysteresis_threshold` links 4-connected only; dashes touching at a corner stay apart.
 
-**Decision:** `LOW_FRACTION = 0.5`, no cleanup step.
+**Decision:** `LOW_FRACTION = 0.5`.
 
 ## Cell labels
 
@@ -262,7 +262,7 @@ First attempt: label the inverted mask with the GT convention (`cells_to_labels`
 
 All errors are merges through gaps in faint junctions (checked in napari), mostly in the dimmer crop 1, where single labels swallow 3-4 cells although `junction_hit` is 0.85-0.97.
 
-**Decision:** replaced by the watershed below; `cells_to_labels` is kept for the GT.
+**Decision:** replaced by watershed below; `cells_to_labels` is kept for the GT.
 
 ## Cell scoring
 
@@ -295,7 +295,7 @@ A gap in the mask is still a faint ridge in the image, so cells are grown from o
 
 Findings: no merges, every GT cell found (recall 1.0). Three splits remain, each a cell with two seeds: a wide cell at the left edge of frame 50, crop 0 (limit of distance seeds), and the bottom-left corner cells of frame 0, crop 0 and frame 50, crop 1, cut by the tile edge (in frame 50, crop 1 a bulb hole puts one peak on each side).
 
-**Decision:** watershed labels are the prediction; the remaining splits are documented, not fixed.
+**Decision:** watershed labels are the prediction.
 
 ## Vertices
 
@@ -388,7 +388,7 @@ Findings:
 - **`ctrl_E1` 0, 0 is mostly a GT question**: the prediction cuts the painted "one cell" regions along the membranes with gaps (15 labels for 5 GT cells). 7 of its 15 false vertices lie within 5 px of the 9 vertices removed in the first annotation pass (see GT vertices).
 - **Extra seeds in the weak late frame** (`PAK4_E1` 99, 0: 5 splits; highest `interior_on`, 0.008), the same failure type as on DEV.
 - **Merges come back on the faintest junctions** (`ctrl_E1` 119, 1: `junction_hit` 0.756, 6 merges); the watershed cannot bridge gaps that leave no ridge in the image.
-- **Degrees**: the 4 bin drops most (F1 0.85 to 0.57), and 3-ways are now also called 4-ways (5 times). 5+: 3 of 4 found, 3 of 5 predicted correct, too few for a stable F1.
+- **Degrees**: the "4" bin drops most (F1 0.85 to 0.57), and 3-ways are now also called 4-ways (5 times). 5+: 3 of 4 found, 3 of 5 predicted correct, too few for a stable F1.
 
 ## Results (all 0730 frames)
 

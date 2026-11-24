@@ -184,5 +184,5 @@ if __name__ == "__main__":
         # write_overlay(path)
         # print(f"Segmentation of {video_id(path)} took {duration:.2f}s.")
         print("-" * 60)
-    # view_video(path)  # last video of the loop
+    view_video(path)  # last video of the loop
     degree_counts("0730")
