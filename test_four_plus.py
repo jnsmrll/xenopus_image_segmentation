@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 from exp_four_plus import compare, counts, plan, summarize
+from exp_four_plus_errors import diagnose
 from exp_temporal import targets_for
 from interior import CHALLENGE, FOUR_PLUS, Review, prepare, reviewed
 
@@ -155,3 +156,42 @@ class FourPlusScores(unittest.TestCase):
         self.assertEqual(frames.coverage.tolist(), ["all", "4+"])
         self.assertEqual(summary.iloc[0]["precision_4+"], 0.5)
         self.assertEqual(summary.iloc[0]["frames_3"], 1)
+
+
+class FourPlusDiagnosticTests(unittest.TestCase):
+    def test_track_same_junctions_and_only_count_triples_near_misses(self):
+        truth = points((1, 1, 3), (10, 10, 4), (30, 30, 5), (50, 50, 4))
+        # One hit, one miss with two nearby triples, one miss with no support.
+        reference = points((10, 10, 5), (10, 13, 3), (30, 25, 3), (30, 32, 3))
+        other = points((30, 30, 4))
+        variants = {
+            "cellpose": (None, other),
+            "spatial": (None, points()),
+            "temporal_cells": (None, reference),
+            "temporal": (None, reference),
+        }
+        with patch(
+            "exp_four_plus_errors.find_vertices",
+            side_effect=[points(), reference, other],
+        ):
+            errors, radii = diagnose(truth, variants, complete=False)
+        self.assertEqual(errors["misses"], 2)
+        self.assertEqual(errors["misses_near_3"], 1)
+        self.assertEqual(errors["misses_near_two_3s"], 1)
+        self.assertEqual(errors["gain_vs_cellpose"], 1)
+        self.assertEqual(errors["loss_vs_cellpose"], 1)
+        self.assertEqual(errors["gain_vs_temporal"], 0)
+        self.assertEqual([r["gain_vs_3px"] for r in radii], [0, 0, 1])
+        self.assertEqual([r["loss_vs_3px"] for r in radii], [1, 0, 1])
+        self.assertTrue(all("gt_3" not in r for r in radii))
+
+    def test_empty_field_and_no_predicted_triples(self):
+        labels = np.ones((20, 20), dtype=int)
+        empty = points()
+        names = ("cellpose", "spatial", "temporal_cells", "temporal")
+        variants = dict.fromkeys(names, (labels, empty))
+        for truth in (points(), points((8, 9, 4))):
+            with self.subTest(n=len(truth)):
+                errors, _ = diagnose(truth, variants, complete=True)
+                self.assertEqual(errors["misses"], len(truth))
+                self.assertEqual(errors["misses_near_3"], 0)

@@ -1,0 +1,13 @@
+video,frame,misses,misses_near_3,misses_near_two_3s,gain_vs_cellpose,loss_vs_cellpose,gain_vs_spatial,loss_vs_spatial,gain_vs_temporal,loss_vs_temporal
+0730_PAK4_E1,0,5,3,0,7,1,1,0,1,0
+0730_PAK4_E1,50,8,5,2,3,0,0,0,0,0
+0726_ctrl_E4,0,0,0,0,0,0,0,0,0,0
+0726_ctrl_E4,5,0,0,0,0,0,1,0,0,0
+0726_ctrl_E4,9,3,3,2,0,3,1,2,0,1
+0726_PAK4_E3,0,0,0,0,0,0,0,0,1,0
+0726_PAK4_E3,4,2,2,1,0,2,0,0,0,0
+0726_PAK4_E3,7,1,1,0,3,0,0,0,1,0
+0726_ctrl_E2,5,2,1,0,6,0,3,0,1,0
+0726_ctrl_E3,5,2,1,0,3,0,0,0,0,1
+0726_PAK4_E1,4,4,3,1,2,0,1,0,0,1
+0730_PAK4_E4,50,1,1,0,0,0,0,0,0,0
