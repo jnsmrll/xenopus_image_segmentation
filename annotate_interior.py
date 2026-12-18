@@ -1,4 +1,4 @@
-"""Review two assisted DEV masks and two blind-first EVAL vertex frames in napari."""
+"""Review interior frames in napari. Use --four-plus for the new manual DEV queue."""
 
 import argparse
 from functools import partial
@@ -15,9 +15,16 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from interior import TARGETS, Review, prepare
+from interior import CHALLENGE, FOUR_PLUS, TARGETS, Review, prepare
+from segment import EDGE_MARGIN
 
 STAGES = {
+    "four_plus": (
+        "Scan the entire image. Mark only 4-way (orange) and 5+ (red) junctions. "
+        f"Skip the outer {EDGE_MARGIN} pixels. No masks or 3-way points are needed. "
+        "Press 4 or 5 to add points. Use Select to move or delete them.",
+        "Finish frame",
+    ),
     "cells": (
         "Correct the Cellpose mask. Each cell needs its own ID. Use the picker and "
         "paint or fill to merge regions. Use a fresh ID to split a cell. Zero is background.",
@@ -41,7 +48,8 @@ COLORS = {3: "lime", 4: "orange", 5: "red"}
 class Session:
     def __init__(self, viewer, targets):
         self.viewer = viewer
-        self.queue = iter(targets)
+        self.queue = enumerate(targets, 1)
+        self.total = len(targets)
         self.panel = QWidget()
         layout = QVBoxLayout(self.panel)
         self.header = QLabel()
@@ -76,18 +84,19 @@ class Session:
         self.load_next()
 
     def load_next(self):
-        target = next(self.queue, None)
-        if target is None:
+        item = next(self.queue, None)
+        if item is None:
             self.review = None
             print("All selected frames reviewed.", flush=True)
             self.viewer.close()
             return
+        index, target = item
         self.review = Review.open(target)
         self.image = target.image()
         self.show_gaps.setChecked(False)
         self.viewer.layers.clear()
         title = f"{target.split.upper()} · {target.video} · frame {target.frame}"
-        self.header.setText(title)
+        self.header.setText(f"{index}/{self.total} · {title}")
         self.viewer.title = title
         self.viewer.add_image(
             self.image,
@@ -121,7 +130,9 @@ class Session:
         self.points = {}
         data = self.review.points
         for degree, button in self.tools.items():
-            visible = stage == "review" or (stage == "blind" and degree >= 4)
+            visible = stage == "review" or (
+                stage in ("blind", "four_plus") and degree >= 4
+            )
             button.setVisible(visible)
             if visible:
                 self.points[degree] = self.viewer.add_points(
@@ -132,7 +143,12 @@ class Session:
                     face_color=COLORS[degree],
                     opacity=0.7,
                 )
-        if stage == "blind":
+        if stage == "four_plus":
+            # Napari's points layer handles 4 and 5 before viewer shortcuts.
+            for provider in (self.viewer, *self.viewer.layers):
+                provider.bind_key("4", lambda layer: self.add(4), overwrite=True)
+                provider.bind_key("5", lambda layer: self.add(5), overwrite=True)
+        if stage in ("blind", "four_plus"):
             self.add(4)
 
     def add(self, degree):
@@ -184,7 +200,15 @@ class Session:
 
     def confirm(self):
         self.capture()
-        if self.review.stage == "cells":
+        if self.review.stage == "four_plus":
+            degrees = self.review.points[:, 2]
+            counts = (
+                f"{sum(degrees == 4)} four-way and {sum(degrees == 5)} five-plus points."
+                if len(degrees)
+                else "No 4+ points marked. This will count as a reviewed empty frame."
+            )
+            question = f"{counts}\n\nHave you checked the whole frame for 4+ junctions?"
+        elif self.review.stage == "cells":
             empty = np.mean(self.cells.data == 0)
             question = (
                 f"{empty:.1%} of the image is unassigned. Have you checked these "
@@ -217,8 +241,19 @@ class Session:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--split", choices=["dev", "eval"], help="default: both, DEV first"
+    queue = parser.add_mutually_exclusive_group()
+    queue.add_argument(
+        "--split", choices=["dev", "eval"], help="original queue, default both splits"
+    )
+    queue.add_argument(
+        "--four-plus",
+        action="store_true",
+        help="mark only 4 and 5+ in four new DEV frames",
+    )
+    queue.add_argument(
+        "--challenge",
+        action="store_true",
+        help="optional 4+ diagnostic frames outside pooled DEV",
     )
     action = parser.add_mutually_exclusive_group()
     action.add_argument(
@@ -228,7 +263,12 @@ def main():
         "--status", action="store_true", help="show progress without opening napari"
     )
     args = parser.parse_args()
-    targets = [t for t in TARGETS if not args.split or t.split == args.split]
+    if args.four_plus:
+        targets = FOUR_PLUS
+    elif args.challenge:
+        targets = CHALLENGE
+    else:
+        targets = [t for t in TARGETS if not args.split or t.split == args.split]
     if not args.status:
         prepare(targets)
     for target in targets:
