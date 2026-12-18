@@ -8,11 +8,7 @@ import tifffile
 from load_frames import load_stack, match_videos
 
 WALL = 1  # label id for traced junctions; cells get 2, 3, ...
-CROPS = [
-    (0, 256, 0, 256),
-    (256, 512, 256, 512),
-]  # top-left, bottom-right
-GT_DIR = Path("private/gt")  # offline, never in git (shows the cells)
+GT_DIR = Path("private/gt_full")  # (frame, Y, X), offline, never in git (shows the cells)
 # One control and one PAK4 video per session, first and last frame
 TARGETS = {
     "0730_PAK4_E1": [0, 50, 99],
@@ -20,7 +16,7 @@ TARGETS = {
     "0726_ctrl_E4": [0, 9],  # textured cytoplasm, most saturated
     "0726_PAK4_E3": [0, 7],
 }
-# Tune on DEV only, freeze parameters, then score EVAL once (both crops each).
+# Tune on DEV only, freeze parameters, then score EVAL once.
 # 0726 stays held out for the transfer test.
 DEV = {"0730_PAK4_E1": [0, 50]}
 EVAL = {"0730_PAK4_E1": [99], "0730_ctrl_E1": [0, 119]}
@@ -35,18 +31,22 @@ def vertex_path(vid: str, suffix: str = "") -> Path:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Annotate GT tiles in napari")
+    parser = argparse.ArgumentParser(description="Annotate full-frame GT in napari")
     parser.add_argument(
         "video", nargs="?", choices=TARGETS, help="omit to list progress"
     )
     args = parser.parse_args()
 
     if args.video is None:
+        # Painted = wall or cell; untraced pixels are 0
         for vid, frames in TARGETS.items():
             path = gt_path(vid)
-            gt = tifffile.imread(path) if path.exists() else np.zeros((0, 0, 0, 0))
-            done = (gt == WALL).any(axis=(2, 3)).sum()
-            print(f"{vid}  frames {frames}  {done}/{len(frames) * len(CROPS)} traced")
+            if not path.exists():
+                print(f"{vid}  frames {frames}  no GT yet")
+                continue
+            painted = (tifffile.imread(path) > 0).mean(axis=(1, 2))
+            done = "  ".join(f"{f}: {100 * p:.0f} %" for f, p in zip(frames, painted))
+            print(f"{vid}  painted per frame  {done}")
         raise SystemExit
 
     vid = args.video
@@ -54,23 +54,20 @@ if __name__ == "__main__":
     out = gt_path(vid)
     stack, meta = load_stack(match_videos(vid))
 
-    # (crop, frame, Y, X)
-    tiles = np.stack([stack[frames, y0:y1, x0:x1] for y0, y1, x0, x1 in CROPS])
+    images = stack[frames]  # (frame, Y, X)
     # Resume a previous session if the GT file already exists
     gt = (
-        tifffile.imread(out) if out.exists() else np.zeros(tiles.shape, dtype=np.uint16)
+        tifffile.imread(out) if out.exists() else np.zeros(images.shape, dtype=np.uint16)
     )
 
     viewer = napari.Viewer(title=f"GT {vid}, frames {frames}")
-    viewer.add_image(tiles, name=vid, colormap="gray")
+    viewer.add_image(images, name=vid, colormap="gray")
     layer = viewer.add_labels(gt, name="gt", opacity=0.5)
     layer.brush_size = 2
     layer.selected_label = WALL
-    viewer.dims.axis_labels = ("crop", "frame", "y", "x")
+    viewer.dims.axis_labels = ("frame", "y", "x")
     napari.run()
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    tifffile.imwrite(
-        out, layer.data.astype(np.uint16), metadata={"frames": frames, "crops": CROPS}
-    )
-    print("saved", out, "frames", frames, "crops", CROPS)
+    tifffile.imwrite(out, layer.data.astype(np.uint16), metadata={"frames": frames})
+    print("saved", out, "frames", frames)

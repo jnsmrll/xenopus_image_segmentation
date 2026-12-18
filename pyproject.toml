@@ -5,6 +5,7 @@ description = "Segmentation of Xenopus microscope pictures with the goal of sepa
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "cellpose>=4.2.1.1",
     "imageio>=2.37.4",
     "matplotlib>=3.11.2",
     "napari[pyqt6]>=0.9.1",

@@ -2,6 +2,7 @@
 Only the chosen methods live here. Based on experiements in exp_*.py.
 Parameters are constants so they can be saved with the results."""
 
+import warnings
 from collections import defaultdict
 
 import napari
@@ -9,6 +10,7 @@ import numpy as np
 import pandas as pd
 import scipy.ndimage as ndi
 import tifffile
+from cellpose import models
 from skimage.filters import apply_hysteresis_threshold, threshold_otsu
 from skimage.measure import label, regionprops
 from skimage.morphology import dilation, disk, h_maxima
@@ -25,7 +27,15 @@ from evaluate import (
     vertex_scores,
 )
 from load_frames import load_stack, match_videos
-from preprocess import crop_tiles, normalize_frame
+from preprocess import normalize_frame
+
+# Cellpose builds a sparse tensor internally; PyTorch warns that its validity
+# checks are off. Harmless here, so only this one warning is hidden.
+warnings.filterwarnings(
+    "ignore", message="Sparse invariant checks", category=UserWarning
+)
+
+METHOD: str = "classical"  # "classical" or "cellpose"
 
 LOW_FRACTION: float = 0.5  # low = 0.5 x Otsu
 MIN_CELL_AREA: int = 50  # GT measured: drop specks < 50 px
@@ -33,7 +43,7 @@ EXPAND_DISTANCE: int = 8  # GT measured: cells meet mid-junction
 SEED_H: int = 3  # h-maxima height in px of distance
 SEED_MERGE_RADIUS: int = 2  # merge seed peaks a few px apart, avoids splits
 VERTEX_MERGE_RADIUS: int = 3  # candidates within ~2x this (px) merge
-EDGE_MARGIN: int = 3  # ignore vertices this close (px) to the tile edge
+EDGE_MARGIN: int = 3  # ignore vertices this close (px) to the frame edge
 
 
 def hysteresis_mask(
@@ -111,39 +121,66 @@ def find_vertices(
     return pd.DataFrame(vertices)
 
 
-def segment_frame(frame: np.ndarray) -> tuple[np.ndarray, pd.DataFrame]:
-    """
-    raw frame -> full frame cell labels and vertices
-    On 512x512 frame and NOT scored (no GT available).
-    """
+def labels_classical(frame: np.ndarray) -> np.ndarray:
     frame_norm = normalize_frame(frame)
     mask = hysteresis_mask(frame_norm)
     seeds = cell_seeds(~mask)
     labels = watershed(frame_norm, seeds)
+    return labels
+
+
+def labels_cellpose(frame: np.ndarray, model) -> np.ndarray:
+    """
+    1) Raw frame
+    2) normalize_frame
+    3) Cellpose without its own normalization
+    4) close gaps with expand_labels(EXPAND_DISTANCE), like the GT."""
+    frame_norm = normalize_frame(frame)
+    labels, _, _ = model.eval(frame_norm, normalize=False)
+    labels = expand_labels(labels, distance=EXPAND_DISTANCE)
+    return labels
+
+
+def frame_labels(frame: np.ndarray, method: str = METHOD, model=None) -> np.ndarray:
+    if method == "classical":
+        return labels_classical(frame)
+    elif method == "cellpose":
+        return labels_cellpose(frame, model)
+    raise ValueError(f"Unknown method: {method!r}")
+
+
+def segment_frame(
+    frame: np.ndarray, method: str = METHOD, model=None
+) -> tuple[np.ndarray, pd.DataFrame]:
+    """
+    raw frame -> full frame cell labels and vertices
+    On 512x512 frame and NOT scored (no GT available).
+    """
+    labels = frame_labels(frame, method, model)
     vertices = find_vertices(labels)
     return labels, vertices
 
 
 def view_labels(layers: dict) -> None:
-    """One slider step per tile (frame x crop): normalized tile, hysteresis mask,
-    GT labels (filled), predicted labels (outlines only), seeds, and GT (yellow) /
+    """One slider step per GT frame: normalized frame, hysteresis mask (classical only),
+    GT labels (filled), predicted labels (outlines only), and GT (yellow) /
     predicted (cyan) vertices with their degree."""
     viewer = napari.Viewer(title="Cell labels: GT vs prediction")
     viewer.add_image(
         np.stack(layers["norm"]), name="norm", colormap="gray", contrast_limits=[0, 1]
     )
-    viewer.add_image(
-        np.stack(layers["mask"]),
-        name="mask",
-        colormap="red",
-        blending="additive",
-        contrast_limits=[0, 1],
-        visible=False,
-    )
+    if layers["mask"]:
+        viewer.add_image(
+            np.stack(layers["mask"]),
+            name="mask",
+            colormap="red",
+            blending="additive",
+            contrast_limits=[0, 1],
+            visible=False,
+        )
     viewer.add_labels(np.stack(layers["gt"]), name="GT labels", opacity=0.4)
     pred = viewer.add_labels(np.stack(layers["pred"]), name="predicted labels")
     pred.contour = 1  # outlines only, so the GT colors stay visible underneath
-    viewer.add_labels(np.stack(layers["seed"]), name="seeds")
     # Vertices on top, each labeled with its degree
     for name, color in [("gt_vertices", "yellow"), ("pred_vertices", "cyan")]:
         vertices = pd.concat(layers[name], ignore_index=True)
@@ -159,76 +196,68 @@ def view_labels(layers: dict) -> None:
 
 
 if __name__ == "__main__":
-    # Run the pipeline on the DEV or EVAL frames and score each GT tile.
+    # Run the pipeline on the DEV or EVAL frames and score each full GT frame.
     # "dev" for tuning; "eval" only for scoring
     SPLIT = "eval"
     targets = {"dev": DEV, "eval": EVAL}[SPLIT]
     rows = []
-    layers = defaultdict(list)  # one list of tiles per napari layer
-    degrees = defaultdict(list)  # matched pairs + all degrees, pooled over tiles
+    layers = defaultdict(list)  # one list of frames per napari layer
+    degrees = defaultdict(list)  # matched pairs + all degrees, pooled over frames
+    model = None
+    if METHOD == "cellpose":
+        model = models.CellposeModel(gpu=True)
     for vid_name in targets:
         stack, _ = load_stack(match_videos(vid_name))
-        gt_tiles = tifffile.imread(gt_path(vid_name))
+        gt_frames = tifffile.imread(gt_path(vid_name))  # (frame, Y, X)
         gt_vertices_all = pd.read_csv(vertex_path(vid_name))
         for frame in targets[vid_name]:
-            gt_index = TARGETS[vid_name].index(frame)
+            gt_frame = gt_frames[TARGETS[vid_name].index(frame)]
+            prediction = frame_labels(stack[frame], METHOD, model)
             frame_norm = normalize_frame(stack[frame])
-            mask = hysteresis_mask(frame_norm)
-            # Full frame first, then crop
-            crop_norm = crop_tiles(frame_norm)
-            crop_mask = crop_tiles(mask)
-            for crop_index in range(len(crop_mask)):
-                coverage_result = mask_coverage(
-                    crop_mask[crop_index], gt_tiles[crop_index, gt_index]
-                )
-                gt_labels = cells_to_labels(gt_tiles[crop_index, gt_index] > WALL)
-                # Prediction without watershed:
-                # prediction = cells_to_labels(~crop_mask[crop_index])
-                seeds = cell_seeds(~crop_mask[crop_index])
-                prediction = watershed(crop_norm[crop_index], seeds)
-                gt_vertices = gt_vertices_all[
-                    (gt_vertices_all["frame"] == frame)
-                    & (gt_vertices_all["crop"] == crop_index)
-                ]
-                pred_vertices = find_vertices(prediction)
-                # Number of distinct cell labels in the tile (0 = no cell)
-                gt_cells = np.unique(gt_labels[gt_labels > 0]).size
-                pred_cells = np.unique(prediction[prediction > 0]).size
-                rows.append(
-                    {"vid": vid_name, "frame": frame, "crop": crop_index}
-                    | coverage_result
-                    | {"gt_cells": gt_cells, "pred_cells": pred_cells}
-                    | merge_split(gt_labels, prediction)
-                    | cell_scores(gt_labels, prediction)
-                    | {
-                        "gt_vertices": len(gt_vertices),
-                        "pred_vertices": len(pred_vertices),
+            coverage_result = {}
+            if METHOD == "classical":
+                mask = hysteresis_mask(frame_norm)
+                coverage_result = mask_coverage(mask, gt_frame)
+                layers["mask"].append(mask)
+            gt_labels = cells_to_labels(gt_frame > WALL)
+            gt_vertices = gt_vertices_all[gt_vertices_all["frame"] == frame]
+            pred_vertices = find_vertices(prediction)
+            # Number of distinct cell labels in the frame (0 = no cell)
+            gt_cells = np.unique(gt_labels[gt_labels > 0]).size
+            pred_cells = np.unique(prediction[prediction > 0]).size
+            rows.append(
+                {"vid": vid_name, "frame": frame}
+                | coverage_result
+                | {"gt_cells": gt_cells, "pred_cells": pred_cells}
+                | merge_split(gt_labels, prediction)
+                | cell_scores(gt_labels, prediction)
+                | {
+                    "gt_vertices": len(gt_vertices),
+                    "pred_vertices": len(pred_vertices),
+                }
+                | vertex_scores(gt_vertices, pred_vertices)
+            )
+            gt_rows, pred_rows = match_vertices(gt_vertices, pred_vertices)
+            degrees["pairs"].append(
+                pd.DataFrame(
+                    {
+                        "gt_degree": gt_vertices["degree"].values[gt_rows],
+                        "pred_degree": pred_vertices["degree"].values[pred_rows],
                     }
-                    | vertex_scores(gt_vertices, pred_vertices)
                 )
-                gt_rows, pred_rows = match_vertices(gt_vertices, pred_vertices)
-                degrees["pairs"].append(
-                    pd.DataFrame(
-                        {
-                            "gt_degree": gt_vertices["degree"].values[gt_rows],
-                            "pred_degree": pred_vertices["degree"].values[pred_rows],
-                        }
-                    )
-                )
-                degrees["gt"].append(gt_vertices["degree"])
-                degrees["pred"].append(pred_vertices["degree"])
-                layers["norm"].append(crop_norm[crop_index])
-                layers["mask"].append(crop_mask[crop_index])
-                layers["gt"].append(gt_labels)
-                layers["pred"].append(prediction)
-                layers["seed"].append(seeds)
-                tile = len(layers["gt"]) - 1  # slider index of this tile
-                layers["gt_vertices"].append(gt_vertices.assign(tile=tile))
-                layers["pred_vertices"].append(pred_vertices.assign(tile=tile))
+            )
+            degrees["gt"].append(gt_vertices["degree"])
+            degrees["pred"].append(pred_vertices["degree"])
+            layers["norm"].append(frame_norm)
+            layers["gt"].append(gt_labels)
+            layers["pred"].append(prediction)
+            tile = len(layers["gt"]) - 1  # slider index of this frame
+            layers["gt_vertices"].append(gt_vertices.assign(tile=tile))
+            layers["pred_vertices"].append(pred_vertices.assign(tile=tile))
     print(pd.DataFrame(rows).round(4))
-    pd.DataFrame(rows).to_csv(f"docs/cell_scores_{SPLIT}.csv")
+    pd.DataFrame(rows).to_csv(f"docs/cell_scores_{SPLIT}_{METHOD}.csv")
 
-    # Vertex degrees pooled over all tiles: per-bin scores and confusion table
+    # Vertex degrees pooled over all frames: per-bin scores and confusion table
     pairs, gt_degrees, pred_degrees = (
         pd.concat(degrees[key], ignore_index=True) for key in ["pairs", "gt", "pred"]
     )
@@ -239,7 +268,7 @@ if __name__ == "__main__":
         dropna=False,
     )
     print(scores.round(3), confusion, sep="\n\n")
-    scores.round(3).to_csv(f"docs/vertex_degree_scores_{SPLIT}.csv")
-    confusion.to_csv(f"docs/vertex_degree_confusion_{SPLIT}.csv")
+    scores.round(3).to_csv(f"docs/vertex_degree_scores_{SPLIT}_{METHOD}.csv")
+    confusion.to_csv(f"docs/vertex_degree_confusion_{SPLIT}_{METHOD}.csv")
     view_labels(layers)
     napari.run()

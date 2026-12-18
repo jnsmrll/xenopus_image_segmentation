@@ -180,8 +180,8 @@ def degree_scores(
 
 
 if __name__ == "__main__":
-    # Quick check on one tile: crop 0, GT index 0 (= frame 0)
-    gt_tile = tifffile.imread(gt_path("0730_PAK4_E1"))[0, 0]
+    # Quick check on one frame: GT index 0 (= frame 0)
+    gt_tile = tifffile.imread(gt_path("0730_PAK4_E1"))[0]
     junction, interior = separate_mask(gt_tile)
     print("painted wall px:", (gt_tile == WALL).sum())
     print("junction:", junction.shape, junction.dtype, junction.sum())

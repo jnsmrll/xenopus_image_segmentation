@@ -11,10 +11,11 @@ import numpy as np
 import pandas as pd
 from skimage.segmentation import watershed
 
-from annotate_gt import DEV, vertex_path
+from annotate_gt import DEV
 from evaluate import degree_scores, match_vertices
 from load_frames import load_stack, match_videos
-from preprocess import crop_tiles, normalize_frame
+from legacy_crops import crop_tiles, crop_vertex_path
+from preprocess import normalize_frame
 from segment import cell_seeds, find_vertices, hysteresis_mask
 
 VERTEX_MERGE_RADII: list[int] = [2, 3, 4]
@@ -25,7 +26,7 @@ def dev_tiles() -> list[tuple[pd.DataFrame, np.ndarray]]:
     tiles = []
     for vid_name in DEV:
         stack, _ = load_stack(match_videos(vid_name))
-        gt_vertices_all = pd.read_csv(vertex_path(vid_name))
+        gt_vertices_all = pd.read_csv(crop_vertex_path(vid_name))
         for frame in DEV[vid_name]:
             frame_norm = normalize_frame(stack[frame])
             crop_norm = crop_tiles(frame_norm)

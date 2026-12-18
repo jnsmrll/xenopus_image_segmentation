@@ -9,7 +9,8 @@ import pandas as pd
 import tifffile
 from skimage.morphology import skeletonize
 
-from annotate_gt import WALL, gt_path
+from annotate_gt import WALL
+from legacy_crops import crop_gt_path
 from load_frames import TEST, VIDEOS, load_stack, video_id
 
 DATASET = "docs/dataset.csv"
@@ -96,9 +97,9 @@ def junction_cnr(
 
 stats = {vid: frame_stats(st) for vid, (_, st, _) in videos.items()}
 gt_cnr = {
-    vid: junction_cnr(st, stats[vid], gt_path(vid))
+    vid: junction_cnr(st, stats[vid], crop_gt_path(vid))
     for vid, (_, st, _) in videos.items()
-    if gt_path(vid).exists()
+    if crop_gt_path(vid).exists()
 }
 labels = {
     "median": "median\n(background)",
