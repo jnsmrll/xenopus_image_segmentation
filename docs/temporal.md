@@ -14,6 +14,26 @@ All six frames now have checked vertices, with 668 three-way, 71 four-way and 4 
 
 The [stability check](temporal_dev_changes.csv) counts each adjacent pair once, including where the short 0726 clips overlap. `--timelines` now writes separate timeline and window tables for the selected split. Scoring and vertex review default to DEV. Request EVAL explicitly only after freezing the method.
 
+## Including the interior reviews
+
+Complete both [interior frames](interior.md) in the selected split first. Use the DEV command to score eight frames after review.
+
+```sh
+uv run exp_temporal.py --split dev --include-interior
+```
+
+Once the method and window are frozen, `uv run exp_temporal.py --split eval --include-interior` scores five EVAL frames for vertices. Only the original three EVAL frames have cell masks. Closing the editor with a draft or preparing suggestions never qualifies a frame for scoring.
+
+The expanded reports use a separate prefix such as `docs/temporal_dev_interior`. The summary and per-frame CSVs identify the source of the labels. Each summary row includes per-degree true positives, false positives and misses alongside F1. Compare variants within the same source.
+
+| Source | Cell scoring | Vertex scoring |
+|---|---|---|
+| `manual_masks` | Original hand-painted masks | Checked vertices from the original workflow |
+| `cellpose_assisted` | Edited DEV cell IDs | Reviewed points from corrected masks |
+| `blind_first` | Excluded from all cell metrics | EVAL high-degree points marked independently before a full review with suggestions |
+
+The second pass can still favor Cellpose, especially for missed junctions. Keep these measurements separate from the original benchmark. The DEV and EVAL commands without `--include-interior` retain their original targets and filenames. The flag also supports a fixed window, `--timelines` or the prediction-only `--stability` check.
+
 <details>
 <summary>Historical experiment on 0730 only, including previously reported EVAL results</summary>
 
