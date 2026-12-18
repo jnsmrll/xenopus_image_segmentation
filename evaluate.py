@@ -1,5 +1,7 @@
 """Scoring against the GT tiles: membrane mask, cell labels and vertices."""
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import tifffile
@@ -14,6 +16,31 @@ JUNCTION_TOLERANCE: int = 1  # GT line may sit 1 px beside the membrane
 IOU_THRESHOLD: float = 0.5  # required to make the matching 1:1
 VERTEX_MATCH_RADIUS: int = 5  # Vertex found within this distance (px) of its GT vertex.
 DEGREE_BINS: list[str] = ["3", "4", "5+"]  # degrees >= 5 are pooled into "5+"
+
+
+def checked_vertices(
+    path: Path, frames, *, allow_missing=False
+) -> dict[int, pd.DataFrame]:
+    """Return only checked frames. Automatic candidates are never ground truth."""
+    checked = (
+        pd.read_csv(path)
+        if path.exists()
+        else pd.DataFrame(columns=["frame", "y", "x", "degree"])
+    )
+    by_frame = {}
+    for frame in frames:
+        points = checked[checked["frame"] == frame]
+        if points.empty:
+            if not allow_missing:
+                raise ValueError(
+                    f"Missing checked vertices for frame {frame} in {path}"
+                )
+            print(
+                f"{path.stem} frame {frame} has no checked vertices. Scoring cells only."
+            )
+        else:
+            by_frame[frame] = points
+    return by_frame
 
 
 def separate_mask(gt_tile: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

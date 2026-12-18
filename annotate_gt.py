@@ -16,9 +16,14 @@ TARGETS = {
     "0726_ctrl_E4": [0, 9],  # textured cytoplasm, most saturated
     "0726_PAK4_E3": [0, 7],
 }
-# Tune on DEV only, freeze parameters, then score EVAL once.
-# 0726 stays held out for the transfer test.
-DEV = {"0730_PAK4_E1": [0, 50]}
+# Preserve the original two-frame split for the historical crop experiments.
+CROP_DEV = {"0730_PAK4_E1": [0, 50]}
+# Tune on the full-frame DEV set. Only score EVAL after freezing the method.
+DEV = {
+    **CROP_DEV,
+    "0726_ctrl_E4": TARGETS["0726_ctrl_E4"],
+    "0726_PAK4_E3": TARGETS["0726_PAK4_E3"],
+}
 EVAL = {"0730_PAK4_E1": [99], "0730_ctrl_E1": [0, 119]}
 
 

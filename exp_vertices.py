@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from skimage.segmentation import watershed
 
-from annotate_gt import DEV
+from annotate_gt import CROP_DEV as DEV
 from evaluate import degree_scores, match_vertices
 from load_frames import load_stack, match_videos
 from legacy_crops import crop_tiles, crop_vertex_path

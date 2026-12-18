@@ -13,7 +13,7 @@ import pandas as pd
 from skimage.measure import label
 from skimage.morphology import remove_small_objects
 
-from annotate_gt import DEV
+from annotate_gt import CROP_DEV as DEV
 from exp_threshold import LOW_FRACTIONS, otsu_mask
 from load_frames import load_stack, match_videos
 from preprocess import normalize_frame
