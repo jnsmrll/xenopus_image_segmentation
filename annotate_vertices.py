@@ -1,9 +1,12 @@
-"""Check the GT vertices in napari manually.
+"""Check the GT vertices in napari manually, one full frame per slider step.
 
-Starts from find_vertices on the GT labels;
-that unchecked version is kept in private/gt/<ID>_vertices_auto.csv.
-One points layer per degree: add, delete or move points
-Closing the window saves private/gt/<ID>_vertices.csv (frame, crop, y, x, degree).
+For a frame that is not in private/gt_full/<ID>_vertices.csv yet, it starts from
+- the hand-checked vertices of the old crops (<ID>_vertices_crops.csv, migrate_gt.py),
+- plus find_vertices on the GT labels wherever no crop vertex lies within
+  VERTEX_MATCH_RADIUS: the new quadrants and the old crop edges.
+The detector output is kept in private/gt_full/<ID>_vertices_auto.csv.
+One points layer per degree: add, delete or move points.
+Closing the window saves private/gt_full/<ID>_vertices.csv (frame, y, x, degree).
 Running it again resumes from that file.
 
     uv run annotate_vertices.py
@@ -13,56 +16,73 @@ import napari
 import numpy as np
 import pandas as pd
 import tifffile
+from scipy.spatial.distance import cdist
 
 from annotate_gt import DEV, EVAL, TARGETS, WALL, gt_path, vertex_path
+from evaluate import VERTEX_MATCH_RADIUS
 from load_frames import load_stack, match_videos
-from preprocess import crop_tiles, normalize_frame
+from preprocess import normalize_frame
 from segment import cells_to_labels, find_vertices
 
 DEGREES = {3: "green", 4: "orange", 5: "red"}  # one points layer per degree
+COLUMNS = ["frame", "y", "x", "degree"]
+
+
+def start_vertices(auto: pd.DataFrame, checked: pd.DataFrame) -> pd.DataFrame:
+    """Hand-checked vertices of one frame, plus the detector vertices that are
+    farther than VERTEX_MATCH_RADIUS from all of them."""
+    if checked.empty or auto.empty:
+        return pd.concat([checked, auto], ignore_index=True)
+    dist = cdist(auto[["y", "x"]], checked[["y", "x"]])
+    far = (dist > VERTEX_MATCH_RADIUS).all(axis=1)
+    return pd.concat([checked, auto[far]], ignore_index=True)
 
 
 def annotate(vid_name: str, frames: list[int]) -> None:
-    """Open the GT tiles of these frames with their vertices; save on close.
+    """Open the GT frames with their vertices; save on close.
     Rows of other frames in the CSV (e.g. DEV when annotating EVAL) are kept as they are."""
-    # Tiles in slider order; tile_ids[i] = (frame, crop) of slider position i
     stack, _ = load_stack(match_videos(vid_name))
-    gt_tiles = tifffile.imread(gt_path(vid_name))
-    norm_tiles, gt_labels, tile_ids = [], [], []
-    for frame in frames:
-        gt_index = TARGETS[vid_name].index(frame)
-        crop_norm = crop_tiles(normalize_frame(stack[frame]))
-        for crop_index in range(len(crop_norm)):
-            norm_tiles.append(crop_norm[crop_index])
-            gt_labels.append(cells_to_labels(gt_tiles[crop_index, gt_index] > WALL))
-            tile_ids.append((frame, crop_index))
+    gt = tifffile.imread(gt_path(vid_name))  # (frame, Y, X)
+    norm_frames = [normalize_frame(stack[frame]) for frame in frames]
+    gt_labels = [
+        cells_to_labels(gt[TARGETS[vid_name].index(frame)] > WALL) for frame in frames
+    ]
 
-    # Start: the hand-checked file if it exists, the detector for tiles not in it yet
+    # Start: the hand-checked file if it exists, crop vertices + detector otherwise
     out = vertex_path(vid_name)
-    saved = (
-        pd.read_csv(out) if out.exists() else pd.DataFrame(columns=["frame", "crop"])
+    saved = pd.read_csv(out) if out.exists() else pd.DataFrame(columns=COLUMNS)
+    crops_path = vertex_path(vid_name, "_crops")
+    crop_vertices = (
+        pd.read_csv(crops_path)
+        if crops_path.exists()
+        else pd.DataFrame(columns=COLUMNS)
     )
-    in_file = set(zip(saved["frame"], saved["crop"]))
-    new = [
-        find_vertices(labels).assign(frame=frame, crop=crop)
-        for labels, (frame, crop) in zip(gt_labels, tile_ids)
-        if (frame, crop) not in in_file
-    ]
-    if new:
-        new = pd.concat(new, ignore_index=True)
-        auto = vertex_path(vid_name, "_auto")
-        old_auto = [pd.read_csv(auto)] if auto.exists() else []
-        pd.concat(old_auto + [new], ignore_index=True).to_csv(auto, index=False)
-        saved = pd.concat([saved, new], ignore_index=True)
-    shown = [(f, c) in tile_ids for f, c in zip(saved["frame"], saved["crop"])]
-    other, vertices = saved[~np.array(shown)], saved[np.array(shown)].copy()
-    vertices["tile"] = [
-        tile_ids.index((f, c)) for f, c in zip(vertices["frame"], vertices["crop"])
-    ]
+    new_frames = [frame for frame in frames if frame not in set(saved["frame"])]
+    if new_frames:
+        auto = {
+            frame: find_vertices(labels).assign(frame=frame)
+            for frame, labels in zip(frames, gt_labels)
+            if frame in new_frames
+        }
+        auto_path = vertex_path(vid_name, "_auto")
+        old_auto = [pd.read_csv(auto_path)] if auto_path.exists() else []
+        pd.concat(old_auto + list(auto.values()), ignore_index=True).to_csv(
+            auto_path, index=False
+        )
+        start = [
+            start_vertices(auto[frame], crop_vertices[crop_vertices["frame"] == frame])
+            for frame in new_frames
+        ]
+        saved = pd.concat([saved, *start], ignore_index=True)
+    # Numeric columns: the empty start table is object dtype, napari needs floats
+    saved = saved.astype({"frame": int, "y": float, "x": float, "degree": int})
+    shown = saved["frame"].isin(frames)
+    other, vertices = saved[~shown], saved[shown].copy()
+    vertices["tile"] = [frames.index(frame) for frame in vertices["frame"]]
 
     viewer = napari.Viewer(title=f"GT vertices {vid_name}, frames {frames}")
     viewer.add_image(
-        np.stack(norm_tiles), name=vid_name, colormap="gray", contrast_limits=[0, 1]
+        np.stack(norm_frames), name=vid_name, colormap="gray", contrast_limits=[0, 1]
     )
     cells = viewer.add_labels(np.stack(gt_labels), name="GT labels", opacity=0.5)
     cells.contour = 1  # outlines only
@@ -78,32 +98,26 @@ def annotate(vid_name: str, frames: list[int]) -> None:
             opacity=0.5,  # see the junction underneath
         )
     viewer.dims.axis_labels = ("tile", "y", "x")
-    for tile, (frame, crop) in enumerate(tile_ids):
-        print(f"tile {tile} = frame {frame}, crop {crop}")
+    for tile, frame in enumerate(frames):
+        print(f"tile {tile} = frame {frame}")
     napari.run()  # blocks until the window is closed
 
-    # Save: points of every degree layer, tile -> (frame, crop), plus untouched rows
+    # Save: points of every degree layer, tile -> frame, plus untouched rows
     checked = []
     for degree, layer in layers.items():
         points = pd.DataFrame(layer.data, columns=["tile", "y", "x"])
         tiles = points.pop("tile").round().astype(int)
         checked.append(
-            points.assign(
-                frame=[tile_ids[t][0] for t in tiles],
-                crop=[tile_ids[t][1] for t in tiles],
-                degree=degree,
-            )
+            points.assign(frame=[frames[tile] for tile in tiles], degree=degree)
         )
     result = pd.concat([other] + checked, ignore_index=True)
-    result = result[["frame", "crop", "y", "x", "degree"]].astype(
-        {"frame": int, "crop": int, "degree": int}
-    )
-    result = result.sort_values(["frame", "crop", "y", "x"])
+    result = result[COLUMNS].astype({"frame": int, "degree": int})
+    result = result.sort_values(["frame", "y", "x"])
     result.to_csv(out, index=False)
     print("saved", out, len(result), "vertices")
 
 
 if __name__ == "__main__":
-    SPLIT = "eval"  # "dev" or "eval"; tiles that are already in the CSV are resumed
+    SPLIT = "eval"  # "dev" or "eval"; frames that are already in the CSV are resumed
     for vid_name, frames in {"dev": DEV, "eval": EVAL}[SPLIT].items():
         annotate(vid_name, frames)

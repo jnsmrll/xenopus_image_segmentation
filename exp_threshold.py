@@ -15,10 +15,11 @@ import tifffile
 from skimage.filters import threshold_otsu
 from skimage.morphology import dilation, disk, white_tophat
 
-from annotate_gt import DEV, TARGETS, gt_path
+from annotate_gt import DEV, TARGETS
 from evaluate import JUNCTION_TOLERANCE, bf_separation, mask_coverage, separate_mask
 from load_frames import load_stack, match_videos
-from preprocess import crop_tiles, normalize_frame
+from legacy_crops import crop_gt_path, crop_tiles
+from preprocess import normalize_frame
 from segment import hysteresis_mask
 
 TOPHAT_RADIUS: int = 3  # Top-hat rejected: no radius beats the normalized frame
@@ -117,7 +118,7 @@ if __name__ == "__main__":
     rows = []
     for vid_name in DEV:
         stack, _ = load_stack(match_videos(vid_name))
-        gt_tiles = tifffile.imread(gt_path(vid_name))
+        gt_tiles = tifffile.imread(crop_gt_path(vid_name))
         # Figure rows, one per (frame, crop): a label plus the tiles of each image type
         row_labels = []
         fig_tiles = defaultdict(list)

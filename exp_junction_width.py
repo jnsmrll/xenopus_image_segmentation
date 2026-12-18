@@ -6,9 +6,9 @@ import numpy as np
 import pandas as pd
 from skimage.measure import profile_line
 
-from annotate_gt import CROPS
+from legacy_crops import CROPS, crop_tile
 from load_frames import load_stack, match_videos
-from preprocess import crop_tile, normalize_frame
+from preprocess import normalize_frame
 
 
 def fwhm(profile, spacing) -> tuple[float, float, float, float]:
