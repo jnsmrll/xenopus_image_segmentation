@@ -41,3 +41,5 @@ Run `uv run exp_four_plus.py` after completing the main queue. Every method sees
 Use `--batch baseline` to reproduce the original eight-frame comparison or `--batch challenge` for just the optional cases. Reports go to `results/four_plus/`. Each batch has a pooled summary and a per-frame CSV. Blank rates have zero denominator. The default temporal methods use the nearest two neighbors. Suffixes `_1f`, `_2f` and `_3f` select a fixed radius, truncated at the video ends. The candidate methods and window settings are unchanged.
 
 Before tuning, inspect errors by video. Keep the challenge cases out of method ranking, then fix the method and window before scoring EVAL.
+
+See the [12-frame DEV results and error analysis](four_plus_results.md) for the completed comparison.
