@@ -4,6 +4,8 @@ Course project for **CSI5550 Visual Computing**.
 
 The [temporal Cellpose experiment](docs/temporal.md) compares full-frame masks, vertex counts and degree estimates with the hand-checked ground truth. It also provides count timelines and configurable windows in seconds or frames. The original course results below use the earlier crop-based evaluation.
 
+To review the four additional interior frames, run `uv run annotate_interior.py`. The [annotation guide](docs/interior.md) covers mask correction, the independent first pass on EVAL, and resuming a draft.
+
 ## Goal
 
 Turn Xenopus microscopy videos into labeled cell maps, find every vertex where cell boundaries meet, and report how many cells meet at each one.
