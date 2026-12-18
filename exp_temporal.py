@@ -1,0 +1,270 @@
+"""Score paired Cellpose variants on full-frame GT, without opening napari."""
+
+import argparse
+from itertools import pairwise
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import tifffile
+from cellpose import models
+
+from annotate_gt import DEV, EVAL, TARGETS, WALL
+from evaluate import (
+    IOU_THRESHOLD,
+    cell_scores,
+    degree_bin,
+    match_vertices,
+    overlap_table,
+    vertex_scores,
+)
+from load_frames import load_stack, match_videos
+from preprocess import normalize_frame
+from segment import cells_to_labels
+from temporal import (
+    MODEL,
+    add_window_args,
+    motion,
+    resolve_window,
+    segment_sequence,
+    segment_windows,
+    vertex_votes,
+    window_name,
+)
+
+FULL_GT = Path("private/gt_full")
+SPLITS = {"dev": DEV, "eval": EVAL}
+
+
+def matched_iou(gt, labels):
+    """Mean IoU over the same one-to-one matches counted by cell_scores."""
+    overlap = overlap_table(gt, labels)
+    union = overlap.sum(axis=1).values[:, None] + overlap.sum(axis=0).values - overlap
+    iou = (overlap / union).drop(index=0, columns=0, errors="ignore").to_numpy()
+    matches = iou[iou > IOU_THRESHOLD]
+    return matches.mean() if matches.size else np.nan
+
+
+def score(gt, truth, labels, points):
+    # The project scorers assume at least one match. A temporal vote can
+    # remove the last detection, which should still count as a miss.
+    with np.errstate(invalid="ignore"):
+        cells = cell_scores(gt, labels)
+    if not cells["tp"]:
+        cells["f1"] = 0.0
+    rows, cols = match_vertices(truth, points)
+    if len(rows):
+        junctions = vertex_scores(truth, points)
+    else:
+        junctions = {
+            "v_tp": 0,
+            "v_fp": len(points),
+            "v_fn": len(truth),
+            "v_precision": 0.0 if len(points) else np.nan,
+            "v_recall": 0.0,
+            "v_f1": 0.0,
+            "v_degree_agree": np.nan,
+        }
+    scores = {
+        "gt_cells": cells["tp"] + cells["fn"],
+        "pred_cells": cells["tp"] + cells["fp"],
+        **cells,
+        "matched_iou": matched_iou(gt, labels),
+        "gt_vertices": len(truth),
+        "pred_vertices": len(points),
+        **junctions,
+    }
+    for degree in ("3", "4", "5+"):
+        actual = (degree_bin(truth.degree) == degree).to_numpy()
+        predicted = (degree_bin(points.degree) == degree).to_numpy()
+        scores[f"gt_{degree}"] = actual.sum()
+        scores[f"pred_{degree}"] = predicted.sum()
+        scores[f"correct_{degree}"] = (actual[rows] & predicted[cols]).sum()
+    return scores
+
+
+def summarize(df):
+    """Pool detections before computing F1, weight agreement by matched pairs."""
+    out = {}
+    for name, prefix in [("cells", ""), ("vertices", "v_")]:
+        gt, pred = df[f"gt_{name}"], df[f"pred_{name}"]
+        tp = df[f"{prefix}tp"].sum()
+        out.update(
+            {
+                f"gt_{name}": gt.sum(),
+                f"pred_{name}": pred.sum(),
+                f"{prefix}precision": tp / pred.sum() if pred.sum() else np.nan,
+                f"{prefix}recall": tp / gt.sum(),
+                f"{prefix}f1": 2 * tp / (gt.sum() + pred.sum()),
+                f"{prefix}count_mae": (pred - gt).abs().mean(),
+            }
+        )
+    for metric, weights in [("matched_iou", df.tp), ("v_degree_agree", df.v_tp)]:
+        out[metric] = (
+            (df[metric] * weights).sum() / weights.sum() if weights.sum() else np.nan
+        )
+    for degree in ("3", "4", "5+"):
+        total = df[f"gt_{degree}"].sum() + df[f"pred_{degree}"].sum()
+        correct = df[f"correct_{degree}"].sum()
+        out[f"f1_{degree}"] = 2 * correct / total if total else np.nan
+    return out
+
+
+def clip(t, length):
+    """Five consecutive predictions per annotated time, shifted at video ends."""
+    start = max(0, min(t - 2, length - 5))
+    return range(start, min(length, start + 5))
+
+
+def frame_change(before, after, flow):
+    """Motion-compensated consistency between predictions, independent of GT."""
+    labels, points = before
+    other, other_points = after
+    # Nearest-neighbor sampling of instance labels, on the common field only.
+    y, x = np.indices(labels.shape)
+    x += np.rint(flow[..., 0]).astype(int)
+    y += np.rint(flow[..., 1]).astype(int)
+    h, w = other.shape
+    valid = (0 <= x) & (x < w) & (0 <= y) & (y < h)
+    votes = vertex_votes(points, other_points, flow)
+    visible = votes[votes >= 0]
+    return {
+        "vertex_count_change": len(other_points) - len(points),
+        "vertex_repeat": (visible > 0).mean() if visible.size else np.nan,
+        "aligned_iou": matched_iou(labels[valid], other[y[valid], x[valid]])
+        if valid.any()
+        else np.nan,
+    }
+
+
+def stability(args, model):
+    split = args.split
+    rows = []
+    for vid, targets in SPLITS[split].items():
+        stack, meta = load_stack(match_videos(vid))
+        radius = resolve_window(args, meta)
+        for t in targets:
+            print(f"{split} {vid} clip around frame {t}", flush=True)
+            results = segment_sequence(stack, model, clip(t, len(stack)), radius)
+            for (prev, before), (index, after) in pairwise(results):
+                flow = motion(
+                    normalize_frame(stack[prev]), normalize_frame(stack[index])
+                )
+                for name in before:
+                    key = {
+                        "variant": name,
+                        "vid": vid,
+                        "frame": index,
+                        "previous_frame": prev,
+                    }
+                    rows.append(key | frame_change(before[name], after[name], flow))
+
+    df = pd.DataFrame(rows)
+    df.to_csv(
+        f"docs/temporal_{split}{window_name(args)}_changes.csv",
+        index=False,
+        float_format="%.8f",
+    )
+    df["abs_change"] = df.vertex_count_change.abs()
+    print(
+        df.groupby("variant", sort=False)[
+            ["abs_change", "vertex_repeat", "aligned_iou"]
+        ]
+        .mean()
+        .round(4)
+    )
+
+
+def annotations(vid, targets, shape):
+    painted = tifffile.imread(FULL_GT / f"{vid}.tif")
+    checked = pd.read_csv(FULL_GT / f"{vid}_vertices.csv")
+    gt = {}
+    for t in targets:
+        tile = painted[TARGETS[vid].index(t)]
+        truth = checked[checked.frame == t]
+        if tile.shape != shape or (tile > 0).mean() < 0.99 or truth.empty:
+            raise ValueError(f"Incomplete full-frame annotations for {vid} {t}")
+        gt[t] = cells_to_labels(tile > WALL), truth
+    return gt
+
+
+def run(args, model):
+    split = args.split
+    rows = []
+    for vid, targets in SPLITS[split].items():
+        stack, meta = load_stack(match_videos(vid))
+        radius = resolve_window(args, meta)
+        gt = annotations(vid, targets, stack.shape[1:])
+        for t, variants in segment_sequence(stack, model, targets, radius):
+            print(f"{split} {vid} frame {t}", flush=True)
+            for name, (labels, points) in variants.items():
+                key = {"variant": name, "vid": vid, "frame": t}
+                rows.append(key | score(*gt[t], labels, points))
+
+    df = pd.DataFrame(rows)
+    summary = pd.DataFrame(
+        [
+            {"variant": name} | summarize(group)
+            for name, group in df.groupby("variant", sort=False)
+        ]
+    )
+    prefix = f"docs/temporal_{split}{window_name(args)}"
+    df.to_csv(f"{prefix}_frames.csv", index=False, float_format="%.8f")
+    summary.to_csv(f"{prefix}.csv", index=False, float_format="%.8f")
+    print(summary.round(4).to_string(index=False), flush=True)
+
+
+def timelines(model):
+    """Compare strict radii on both complete videos. Only annotated frames are scored."""
+    counts, scores = [], []
+    for vid in sorted(DEV.keys() | EVAL.keys()):
+        stack, meta = load_stack(match_videos(vid))
+        interval = meta["frame_interval_sec"]
+        split = {t: name for name, group in SPLITS.items() for t in group.get(vid, [])}
+        gt = annotations(vid, split, stack.shape[1:])
+        for t, radius, variants, row in segment_windows(stack, model, [0, 1, 2, 3]):
+            if radius == 0 and t % 10 == 0:
+                print(f"{vid} frame {t} of {len(stack)}", flush=True)
+            key = {
+                "vid": vid,
+                "frame": t,
+                "time_s": t * interval,
+                "radius_frames": radius,
+                "radius_s": radius * interval,
+            }
+            counts.append(key | row)
+            if t in gt:
+                scores.append(
+                    key | {"split": split[t]} | score(*gt[t], *variants["temporal"])
+                )
+    for name, rows in [("timeline", counts), ("windows", scores)]:
+        df = pd.DataFrame(rows).sort_values(["vid", "frame", "radius_frames"])
+        df.to_csv(f"docs/temporal_{name}.csv", index=False, float_format="%.8f")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--split", choices=SPLITS)
+    add_window_args(parser)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--stability",
+        action="store_true",
+        help="measure consistency in 5-frame clips instead of scoring GT",
+    )
+    mode.add_argument(
+        "--timelines",
+        action="store_true",
+        help="compare radii 0 to 3 on both full GT videos",
+    )
+    args = parser.parse_args()
+    if args.timelines and (args.split or window_name(args)):
+        parser.error("--timelines runs both splits at all four predefined radii")
+    args.split = args.split or "dev"
+    model = models.CellposeModel(gpu=True, pretrained_model=MODEL)
+    if args.timelines:
+        timelines(model)
+    elif args.stability:
+        stability(args, model)
+    else:
+        run(args, model)
