@@ -9,8 +9,10 @@ One points layer per degree: add, delete or move points.
 Closing the window saves private/gt_full/<ID>_vertices.csv (frame, y, x, degree).
 Running it again resumes from that file.
 
-    uv run annotate_vertices.py
+    uv run annotate_vertices.py 0726_ctrl_E4
 """
+
+import argparse
 
 import napari
 import numpy as np
@@ -118,6 +120,18 @@ def annotate(vid_name: str, frames: list[int]) -> None:
 
 
 if __name__ == "__main__":
-    SPLIT = "eval"  # "dev" or "eval"; frames that are already in the CSV are resumed
-    for vid_name, frames in {"dev": DEV, "eval": EVAL}[SPLIT].items():
+    parser = argparse.ArgumentParser(
+        description="Check full-frame vertex annotations in napari"
+    )
+    parser.add_argument("--split", choices=["dev", "eval"], default="dev")
+    parser.add_argument(
+        "video", nargs="?", help="review only this video in the selected split"
+    )
+    args = parser.parse_args()
+    targets = {"dev": DEV, "eval": EVAL}[args.split]
+    if args.video:
+        if args.video not in targets:
+            parser.error(f"{args.video} is outside the {args.split} split")
+        targets = {args.video: targets[args.video]}
+    for vid_name, frames in targets.items():
         annotate(vid_name, frames)

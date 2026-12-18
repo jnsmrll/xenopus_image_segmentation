@@ -1,12 +1,16 @@
 """Synthetic regression tests. No microscopy data or model weights required."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 import numpy as np
 import pandas as pd
 
-from exp_temporal import frame_change, matched_iou, score, summarize
+from annotate_gt import DEV, EVAL, TARGETS
+from evaluate import checked_vertices
+from exp_temporal import clip_pairs, frame_change, matched_iou, score, summarize
 from temporal import (
     VERTEX_COLUMNS,
     align,
@@ -20,6 +24,55 @@ from temporal import (
     vertices,
     window_radius,
 )
+
+
+class DevelopmentSetTests(unittest.TestCase):
+    def test_full_frame_dev_and_eval_are_disjoint(self):
+        self.assertEqual(
+            DEV,
+            {"0730_PAK4_E1": [0, 50], "0726_ctrl_E4": [0, 9], "0726_PAK4_E3": [0, 7]},
+        )
+        self.assertEqual(EVAL, {"0730_PAK4_E1": [99], "0730_ctrl_E1": [0, 119]})
+        for vid, frames in TARGETS.items():
+            self.assertCountEqual(DEV.get(vid, []) + EVAL.get(vid, []), frames)
+
+    def test_short_clips_count_each_pair_once_without_bridging_gaps(self):
+        self.assertEqual(clip_pairs([0, 7], 8), {(i, i + 1) for i in range(7)})
+        self.assertEqual(len(clip_pairs([0, 9], 10)), 8)
+        self.assertNotIn((4, 5), clip_pairs([0, 9], 10))
+        self.assertNotIn((4, 48), clip_pairs([0, 50], 100))
+
+    def test_only_reviewed_frames_supply_vertex_truth(self):
+        with TemporaryDirectory() as folder, patch("builtins.print"):
+            path = Path(folder) / "video_vertices.csv"
+            points = pd.DataFrame(
+                [[0, 8.0, 8.0, 3]], columns=["frame", *VERTEX_COLUMNS]
+            )
+            points.to_csv(path.with_name("video_vertices_auto.csv"), index=False)
+            self.assertEqual(checked_vertices(path, [0, 7], allow_missing=True), {})
+            points.to_csv(path, index=False)
+            self.assertEqual(
+                list(checked_vertices(path, [0, 7], allow_missing=True)), [0]
+            )
+            with self.assertRaisesRegex(ValueError, "frame 7"):
+                checked_vertices(path, [0, 7])
+
+    def test_missing_vertices_exclude_only_the_vertex_metrics(self):
+        gt = np.ones((16, 16), int)
+        truth = pd.DataFrame([[8.0, 8.0, 3]], columns=VERTEX_COLUMNS)
+        checked = score(gt, truth, gt, truth)
+        unchecked = score(gt, None, np.zeros_like(gt), pd.concat([truth, truth]))
+        self.assertEqual(unchecked["pred_vertices"], 2)
+        self.assertTrue(np.isnan(unchecked["gt_vertices"]))
+        summary = summarize(pd.DataFrame([checked, unchecked]))
+        self.assertEqual((summary["cell_frames"], summary["vertex_frames"]), (2, 1))
+        self.assertEqual(summary["gt_cells"], 2)
+        self.assertAlmostEqual(summary["f1"], 2 / 3)
+        self.assertEqual(summary["pred_vertices"], 1)
+        self.assertEqual(summary["v_count_mae"], 0)
+        self.assertEqual(summary["v_f1"], 1)
+        self.assertEqual(summary["f1_3"], 1)
+        self.assertEqual(summarize(pd.DataFrame([unchecked]))["vertex_frames"], 0)
 
 
 class TemporalTests(unittest.TestCase):

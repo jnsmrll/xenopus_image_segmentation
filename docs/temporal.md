@@ -1,5 +1,22 @@
 # Temporal refinement of Cellpose
 
+## Current development set
+
+Use `uv run exp_temporal.py --split dev` for the [DEV summary](temporal_dev.csv) and [per-frame scores](temporal_dev_frames.csv). The full-frame DEV set includes **six frames and 522 labeled cells**. The older crop experiments retain their original inputs.
+
+| Video | DEV frames | Labeled cells | Frame interval |
+|---|---|---:|---:|
+| `0730_PAK4_E1` | 0, 50 | 177 | 36.54 s |
+| `0726_ctrl_E4` | 0, 9 | 255 | 108.48 s |
+| `0726_PAK4_E3` | 0, 7 | 90 | 161.73 s |
+
+All six frames now have checked vertices, with 668 three-way, 71 four-way and 4 five-plus junctions (743 total). The summary reports the number of masks and reviewed vertex frames separately. Missing vertex annotations leave the corresponding accuracy fields blank. Automatic candidates never count as GT.
+
+The [stability check](temporal_dev_changes.csv) counts each adjacent pair once, including where the short 0726 clips overlap. `--timelines` now writes separate timeline and window tables for the selected split. Scoring and vertex review default to DEV. Request EVAL explicitly only after freezing the method.
+
+<details>
+<summary>Historical experiment on 0730 only, including previously reported EVAL results</summary>
+
 On the three EVAL frames, a window of up to two frames on each side reduced mean absolute vertex count error from **9 to 5 per frame**. Single-frame boundary refinement alone reduced it to 6.33. Cell detection F1 held at **97.02%**, while mean overlap of matched cells rose from **92.84% to 94.25%**. Most of the improvement came from placing boundaries closer to the visible membranes.
 
 ## Choosing a window
@@ -17,7 +34,7 @@ An explicit window stops at either end of the video. The time conversion rounds 
 
 ## Accuracy against GT
 
-The project split uses two DEV frames from `0730_PAK4_E1` (0 and 50) and three EVAL frames from `0730_PAK4_E1` (99) and `0730_ctrl_E1` (0 and 119). Each has a fully painted 512 × 512 mask and checked vertices. The 0726 annotations cover only half of each frame and lack checked full-frame vertices. They remain outside this comparison.
+The initial split used two DEV frames from `0730_PAK4_E1` (0 and 50) and three EVAL frames from `0730_PAK4_E1` (99) and `0730_ctrl_E1` (0 and 119). Each had a fully painted 512 × 512 mask and checked vertices. At the time, the 0726 masks covered only half of each frame.
 
 The original experiment used DEV to select the boundary refinement and temporal weights. Simple averaging of aligned images before Cellpose lost a matched DEV cell. The selected method refines the masks after inference. The baseline reproduced the existing full-frame Cellpose scores on all five frames.
 
@@ -75,17 +92,17 @@ Use the median to inspect trends and the detected counts to look up actual junct
 
 The initial experiment also compared adjacent predictions in five-frame clips around each GT time. Across the 12 EVAL transitions, the mean absolute change in vertex count was 1.08 for Cellpose and 1.42 with temporal refinement. The fraction of visible vertices matched in the next frame after motion correction was 98.83% and 98.89%, respectively. Matched-cell overlap between successive aligned predictions was 97.90% and 97.65%. These measure repeatability only. There is no consecutive-frame GT to distinguish real changes from errors.
 
-## Reproduce
+</details>
+
+## Run the current DEV experiments
 
 Use the project root, the local TIFFs in `data/` and the full-frame masks and checked vertex CSVs in `private/gt_full/`. The commands specify the Cellpose version explicitly so they also work from a clean branch checkout. The original run used Apple MPS.
 
 ```sh
 uv run --with cellpose==4.2.1.1 python -m unittest -v test_temporal
 uv run --with cellpose==4.2.1.1 exp_temporal.py --split dev
-uv run --with cellpose==4.2.1.1 exp_temporal.py --split eval
 uv run --with cellpose==4.2.1.1 exp_temporal.py --split dev --stability
-uv run --with cellpose==4.2.1.1 exp_temporal.py --split eval --stability
-uv run --with cellpose==4.2.1.1 exp_temporal.py --timelines
+uv run --with cellpose==4.2.1.1 exp_temporal.py --split dev --timelines
 ```
 
 To try a custom window on GT or export a full video, use either window option. Each choice has its own output suffix.
@@ -95,4 +112,4 @@ uv run --with cellpose==4.2.1.1 exp_temporal.py --split dev --window-seconds 30
 uv run --with cellpose==4.2.1.1 temporal.py 0730_PAK4_E1 --window-frames 2
 ```
 
-The video command writes labels, vertices and counts to `results/temporal_2f/`. The older full-video results stay untouched. The initial [DEV](temporal_dev.csv) and [EVAL](temporal_eval.csv) tables have matching per-frame and transition CSVs. The [window scores](temporal_windows.csv) contain the GT comparisons for all four explicit radii.
+The video command writes labels, vertices and counts to `results/temporal_2f/`. The DEV timeline command writes `docs/temporal_dev_timeline.csv` and `docs/temporal_dev_windows.csv`. The original combined [window scores](temporal_windows.csv) remain a snapshot of the 0730 experiment.
