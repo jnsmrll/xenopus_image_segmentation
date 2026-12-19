@@ -4,6 +4,8 @@
 
 This is a development comparison. The method remains provisional. We have kept EVAL out of this run and left the detector defaults unchanged.
 
+> **Update.** The numbers on this page were measured before `find_vertices` stopped counting unassigned pixels (label 0) as a cell. The archived `four_plus_*.csv` files now hold the results of the new detector. Detections are unchanged; the reference has 29 instead of 32 false alarms. See [ignoring unassigned pixels](ignore_background.md).
+
 ## 1. Finding 4+ junctions
 
 The four new midpoint reviews contributed 47 junctions to the previous 92. We pooled all 12 frames from seven videos, with 132 four-way and seven five-plus junctions in total. Two of the older frames used Cellpose-assisted annotations, which may favor the baseline. The new reviews started with empty point layers.
@@ -40,7 +42,7 @@ Only the eight fully reviewed frames have three-way labels. Using the original a
 
 - Of 28 missed junctions, 20 had a predicted three-way junction within five pixels. Six of those 20 had at least two. These are proximity counts. They cannot establish whether the detector split a junction or the mask missed a cell.
 - `0730_PAK4_E1` accounts for 13 of 28 misses and just one false alarm. `0726_PAK4_E3` accounts for 11 of 32 false alarms and three misses. A change that helps one video can hurt the other.
-- A check of the merged regions revealed three false four-way calls that each counted three distinct cells and label zero. [The degree calculation](../segment.py#L121) includes zero, which marks unassigned pixels. No matched 4+ prediction contained zero. Test exclusion of zero separately so we can measure its effect on three-way calls too.
+- A check of the merged regions revealed three false four-way calls that each counted three distinct cells and label zero. The degree calculation included zero, which marks unassigned pixels. No matched 4+ prediction contained zero. Zero is now ignored; see [its effect, including three-way calls](ignore_background.md).
 - On four additional challenge frames, the reference found 43 of 59 junctions with five false alarms. Cellpose alone found 33 with seven false alarms. These frames were selected using earlier classical predictions. They serve only to inspect difficult cases and carry no weight in the ranking. See [challenge summary](four_plus_challenge.csv) and [counts by frame](four_plus_challenge_frames.csv).
 
 ### Exploratory check of the merge radius
