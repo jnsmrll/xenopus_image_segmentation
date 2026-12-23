@@ -6,6 +6,8 @@ The [temporal Cellpose experiment](docs/temporal.md) compares full-frame masks, 
 
 For the new [4+ annotation queue](docs/four_plus.md), run `uv run annotate_interior.py --four-plus`. Only four-way and five-plus points are needed.
 
+To sort the reference method's missed 4+ junctions and confirm each one in a quick napari queue, see [why 4+ junctions are missed](docs/miss_review.md).
+
 To review the original four interior frames, run `uv run annotate_interior.py`. The [annotation guide](docs/interior.md) covers mask correction, the independent first pass on EVAL, and resuming a draft.
 
 ## Goal
