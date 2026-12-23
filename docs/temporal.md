@@ -16,6 +16,8 @@ The [stability check](temporal_dev_changes.csv) counts each adjacent pair once, 
 
 ## Including the interior reviews
 
+The [historical eight-frame DEV comparison](interior_dev.md) reports the original and assisted annotations separately and compares the default with four explicit radii.
+
 Complete both [interior frames](interior.md) in the selected split first. Use the DEV command to score eight frames after review.
 
 ```sh
