@@ -79,16 +79,18 @@ def membrane_profile(image, a, b):
     return np.median(peak), np.mean(strips.sum(axis=1) / (peak + 0.02))
 
 
+def broad_tips(labels, a, b, tips):
+    return np.linalg.norm(b - a) >= 6 and tip_fraction(labels, a, b, tips) > 0.30
+
+
 def should_join(labels, image, a, b, tips, degree, rule):
     """Decide whether one contact represents a single higher-order junction."""
     distance = np.linalg.norm(b - a)
-    if distance <= rule.close and (not rule.guard_broad_tips or distance < 6):
-        return True
+    if distance <= rule.close:
+        return not rule.guard_broad_tips or not broad_tips(labels, a, b, tips)
     if distance > rule.reach or (degree >= 5 and distance > 12):
         return False
     fraction = tip_fraction(labels, a, b, tips)
-    if distance <= rule.close:
-        return fraction <= 0.30
     peak, width = membrane_profile(image, a, b)
     if width < rule.min_width:
         return False
@@ -107,7 +109,17 @@ def fragments(labels):
     return set(ids[areas < 0.05 * np.median(areas)]) - set(border)
 
 
-def geometry_vertices(labels, image, rule=MergeRule()):
+@dataclass(frozen=True)
+class Junction:
+    """A geometry proposal and its original three-cell contacts, if any."""
+
+    point: tuple[float, float, int]
+    parts: tuple[tuple[float, float, int], ...]
+    has_fragment: bool
+    broad: bool
+
+
+def junctions(labels, image, rule=MergeRule()):
     """Join nearby contacts sharing an edge, shortest first. Leave masks intact."""
     positions, cells = contacts(labels)
     pairs = cKDTree(positions).query_pairs(max(rule.close, rule.reach))
@@ -117,7 +129,8 @@ def geometry_vertices(labels, image, rule=MergeRule()):
     owner = np.arange(len(cells))
     members = {i: [i] for i in owner}
     incident = [s.copy() for s in cells]
-    for _, i, j in edges:
+    broad = set()
+    for distance, i, j in edges:
         left, right = owner[i], owner[j]
         if (
             left == right
@@ -135,17 +148,42 @@ def geometry_vertices(labels, image, rule=MergeRule()):
             len(combined),
             rule,
         ):
+            if (
+                distance <= rule.close
+                and not rule.guard_broad_tips
+                and broad_tips(labels, positions[i], positions[j], cells[i] ^ cells[j])
+            ):
+                broad.add(i)
             owner[members[right]] = left
             members[left].extend(members.pop(right))
             incident[left] = combined
 
     ignore = fragments(labels)
-    points = []
+
+    def inside(position):
+        return np.all(
+            (position >= EDGE_MARGIN)
+            & (position < np.array(labels.shape) - EDGE_MARGIN)
+        )
+
     for root, indices in members.items():
         degree = len(incident[root] - ignore)
         center = positions[indices].mean(axis=0)
-        if degree >= 3 and np.all(
-            (center >= EDGE_MARGIN) & (center < np.array(labels.shape) - EDGE_MARGIN)
-        ):
-            points.append((*center, degree))
+        if degree < 3 or not inside(center):
+            continue
+        parts = tuple(
+            (*positions[i], 3)
+            for i in indices
+            if len(cells[i] - ignore) == 3 and inside(positions[i])
+        )
+        yield Junction(
+            (*center, degree),
+            parts,
+            bool(incident[root] & ignore),
+            not broad.isdisjoint(indices),
+        )
+
+
+def geometry_vertices(labels, image, rule=MergeRule()):
+    points = [group.point for group in junctions(labels, image, rule)]
     return pd.DataFrame(points, columns=VERTEX_COLUMNS, dtype=float)

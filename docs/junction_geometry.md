@@ -68,3 +68,5 @@ mkdir -p results/junction_geometry/support
 git show 849cfca:stability.py > results/junction_geometry/support/stability.py
 PYTHONPATH="$PWD/results/junction_geometry/support" uv run --frozen python exp_junction_geometry.py --stability
 ```
+
+See the [false-positive checks](junction_precision.md) for the follow-up on membrane and temporal evidence.
