@@ -43,3 +43,5 @@ Use `--batch baseline` to reproduce the original eight-frame comparison or `--ba
 Before tuning, inspect errors by video. Keep the challenge cases out of method ranking, then fix the method and window before scoring EVAL.
 
 See the [12-frame DEV results and error analysis](four_plus_results.md) for the completed comparison.
+
+See the [junction geometry experiment](junction_geometry.md) for the next DEV comparison.
