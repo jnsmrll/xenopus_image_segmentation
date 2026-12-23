@@ -16,7 +16,7 @@ Same matching as in [the 4+ results](four_plus_results.md#1-finding-4-junctions)
 | **±2 frames** | **111** | **28** | **32 → 29** | **79.9%** | **77.6% → 79.3%** | **79.4% → 79.7%** |
 | ±2 frames with voting | 110 | 29 | 31 → 29 | 79.1% | 78.0% → 79.1% | 78.9% → 79.1% |
 
-"Before → after"; a single value did not change. See [all ten variants](four_plus_dev.csv) and [counts by frame](four_plus_dev_frames.csv), now with the new detector. The old values are in the same files on `review/08-four-plus-results`.
+"Before → after"; a single value did not change. See [all ten variants](four_plus_dev.csv) and [counts by frame](four_plus_dev_frames.csv), now with the new detector. The [previous tables](https://github.com/jnsmrll/xenopus_image_segmentation/tree/2bc11dfb67f36fee94a5731fffebd0003d0acef6/docs) preserve the old values.
 
 **Paired check for the reference.** We applied the old and the new `find_vertices` to the same ±2 masks. No 4+ junction was gained or lost, and every matched junction kept its predicted degree. The three false alarms that disappeared were the three four-way calls noted earlier, each with label 0 inside its region (`0726_ctrl_E4` frame 5, `0726_PAK4_E3` frames 0 and 7). No false alarm appeared.
 
