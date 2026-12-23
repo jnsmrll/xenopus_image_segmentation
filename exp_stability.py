@@ -6,6 +6,7 @@ Only predictions are used. No annotation file is opened.
 """
 
 import argparse
+from hashlib import sha256
 from pathlib import Path
 
 import pandas as pd
@@ -18,13 +19,23 @@ from stability import COUNT_COLUMNS, counts, link, rates
 from temporal import MODEL, VERTEX_COLUMNS, motion, segment_windows
 
 RADIUS = 2  # the ±2 window of the 4+ reference (temporal_cells_2f)
-CACHE = Path("results/stability")
 VARIANTS = {
     "cellpose": "Cellpose",
     "spatial": "Single-frame refinement",
     "temporal_cells": "±2 frames (reference)",
     "temporal": "±2 frames with voting",
 }
+
+
+def prediction_cache(source=Path(__file__).parent):
+    """A detector change can alter degrees even on identical masks."""
+    key = sha256(f"{MODEL}/{RADIUS}".encode())
+    for name in ("segment.py", "temporal.py", "preprocess.py", "evaluate.py"):
+        key.update((source / name).read_bytes())
+    return Path("results/stability") / key.hexdigest()[:16]
+
+
+CACHE = prediction_cache()
 
 
 def dev_videos() -> list[str]:
@@ -90,8 +101,10 @@ if __name__ == "__main__":
     df = pd.DataFrame([row for vid in videos for row in video_counts(vid)])
     by_video = rates(df)
     pooled = report(df)
-    # Archive only the full DEV run. Subsets stay with the cache.
-    out = Path("docs") if not args.videos else CACHE
+    # Keep the historical report intact when the detector changes.
+    out = CACHE / "subset" if args.videos else CACHE
+    out.mkdir(parents=True, exist_ok=True)
+    print(f"Writing stability tables to {out}")
     by_video.to_csv(out / "stability_videos.csv", index=False, float_format="%.4f")
     pooled.to_csv(out / "stability.csv", index=False, float_format="%.4f")
     pd.set_option("display.width", 250)

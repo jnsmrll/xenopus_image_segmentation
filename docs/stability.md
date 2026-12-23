@@ -2,7 +2,9 @@
 
 If we follow one physical junction over time, its degree can change for real, for example from 5+ to 4 to 3 as cells rearrange. It should not flicker, for example 4 → 3 for a frame or two and back to 4. This check counts that flicker on whole DEV videos. It reads no annotations, so it measures **consistency, not accuracy**. A method can be stable and wrong.
 
-Run `uv run --frozen python exp_stability.py`. The first run caches per-frame vertices for the four variants under `results/stability/` (about 20 minutes with Cellpose on MPS). Later runs only redo the tracking and counting. The script writes the [pooled summary](stability.csv) and the [per-video counts](stability_videos.csv). The code is in [stability.py](../stability.py) and the tests are in [test_stability.py](../test_stability.py).
+**Historical baseline.** The [pooled summary](stability.csv) and [per-video counts](stability_videos.csv) use the detector at [849cfca](https://github.com/jnsmrll/xenopus_image_segmentation/tree/849cfca), before the background correction in [PR #9](https://github.com/jnsmrll/xenopus_image_segmentation/pull/9). These 246 whole-video frames and the later 74-frame comparison cover different intervals.
+
+Run `uv run --frozen python exp_stability.py` to measure the checked-out detector. The first run takes about 20 minutes with Cellpose on MPS. The command prints a directory under `results/stability/` for the predictions and fresh reports. Subset reports go in its `subset/` directory. The archived CSVs above stay intact. See the [tracking code](../stability.py) and [tests](../test_stability.py).
 
 ## Definitions
 
@@ -65,8 +67,8 @@ Observations:
 - **No consecutive-frame GT.** We cannot say which flips are errors. This is a consistency measure only.
 - **Tracking errors.** A wrong link between two nearby vertices can create or hide a flip-back. Linking succeeds for 93 to 99% of vertices per video and method in 0730 and 83 to 98% in 0726 (lowest in `0726_PAK4_E3`). A split junction (two close 3-ways) and its merged 4-way may also be matched to different tracks, which ends one track and starts another instead of counting a change.
 - **Short 0726 clips.** These videos have 8 to 10 frames, 108 to 162 s apart. Tracks there last four to eight frames on average, and a flip-back needs at least three frames of one track. The ±2 window also spans three to four times more time than in 0730. Per-video rates on 0726 rest on 3 to 19 flip-backs each.
-- **Coverage.** Five PAK4 and two control embryos, of which only the two 0730 PAK4 videos are long. There is no long control video in DEV. Differences between conditions or embryos are not interpretable here.
-- **Degree definition.** The vertex detector currently counts unassigned pixels (label 0) as a neighbor. The reference stays unchanged. Rerun this check after the ignore-background change lands. The cached predictions must be recomputed with `--force`, because they store degrees.
+- **Coverage.** Four PAK4 and three control embryos, of which only the two 0730 PAK4 videos are long. There is no long control video in DEV. Differences between conditions or embryos are not interpretable here.
+- **Degree definition.** The archived run counted unassigned pixels (label 0) as a neighbor. Prediction caches now depend on the model name, frame radius and source files for segmentation, preprocessing, matching and temporal voting. The pre-fix cache cannot supply predictions for the corrected detector. Use `--force` after changing an input video or replacing weights under the same name.
 
 ## Sanity check
 

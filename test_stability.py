@@ -1,11 +1,13 @@
 """Synthetic tests for vertex tracking and degree flip-backs. No data needed."""
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 import pandas as pd
 
-from exp_stability import dev_videos
+from exp_stability import dev_videos, prediction_cache
 from stability import counts, flip_backs, flip_changes, link, rates, sequences
 
 
@@ -112,6 +114,18 @@ class CountTests(unittest.TestCase):
         self.assertAlmostEqual(pooled.linked_fraction[0], 7 / 8)
         self.assertAlmostEqual(pooled.mean_track_length[0], 11 / 4)
         self.assertAlmostEqual(pooled.flipbacks_per_100_high[0], 40)
+
+
+class CacheTests(unittest.TestCase):
+    def test_detector_changes_invalidate_predictions(self):
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            for name in ("segment.py", "temporal.py", "preprocess.py", "evaluate.py"):
+                (source / name).touch()
+            before = prediction_cache(source)
+            self.assertEqual(before, prediction_cache(source))
+            (source / "segment.py").write_text("# Ignore background in degree counts")
+            self.assertNotEqual(before, prediction_cache(source))
 
 
 class DevVideoTests(unittest.TestCase):
