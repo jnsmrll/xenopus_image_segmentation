@@ -31,7 +31,7 @@ What the proposal says so far:
 
 - **Split is the largest group** (24 of 50). In all 24 there are two 3-way (or one 3-way and one 4-way) predictions 1.4 to 7.4 px from the GT point, together touching four or five cells. The 3 px merge radius keeps them apart.
 - **Missing cell is next** (18 of 50). In all 18 the prediction has fewer cells than needed within 10 px. In 16 of them a normal 3-way (or 4-way for an undercount) vertex sits within 6.3 px of the point, so the detector does see a junction there, just with one cell too few. No case has unassigned pixels within 8 px, so any missing cell is merged into a neighbour, not left as a gap.
-- **Short tip is rare by these rules** (3 of 50). But the rule for "split" wins whenever the GT point lies between two vertices. In 5 of the 24 splits the extra cell is narrow at its tip (half-width ≤ 3 px), so these could also be short tips. In 3 of the 18 missing-cell cases another narrow-ish cell (half-width ≤ 3.6 px) ends 11 to 16 px away, which could be a very short tip. The review decides.
+- **Two of 50 cases were classified as short tips.** The split rule takes priority when two vertices flank the GT point and the distance criteria are met. In 5 of the 24 splits the extra cell is narrow at its tip (half-width ≤ 3 px), so these could also be short tips. In 3 of the 18 missing-cell cases another narrow-ish cell (half-width ≤ 3.6 px) ends 11 to 16 px away, which could be a very short tip. The review decides.
 - `0730_PAK4_E1` holds 26 of the 50 cases (14 DEV, 12 challenge).
 
 ### How a case is sorted
@@ -47,17 +47,9 @@ All numbers come from the predicted labels and vertices around the GT point p ([
 
 ## Review the cases
 
-The code is on branch `review/12-miss-review`. Run the commands from a checkout of that branch. Your main checkout is on another branch, so use either the worktree where it was built:
+Run these commands from the project root with the local images and completed annotations. The first command builds the case list and reuses cached predictions when available. The second opens the review. To resume an existing queue, run just the second command.
 
 ```sh
-cd /Users/janis/.t3/worktrees/Project/t3-7e6606f0-1a51679e64fadcf6
-uv run --frozen python review_misses.py
-```
-
-or check out the branch in the main checkout (commit or stash your work first) and rebuild the case list from the cached predictions, which takes a few seconds:
-
-```sh
-git fetch origin && git checkout review/12-miss-review
 uv run --frozen python sort_misses.py
 uv run --frozen python review_misses.py
 ```
