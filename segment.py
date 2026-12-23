@@ -90,13 +90,17 @@ def find_vertices(
 ) -> pd.DataFrame:
     """
     Watershed labels touch each other directly.
-    A vertex is therefore a place where >= 3 labels meet.
+    A vertex is therefore a place where >= 3 cells meet.
 
     Check every 2x2 pixel block:
-    - contains >= 3 different labels --> vertex candidate
+    - contains >= 3 different cell labels --> vertex candidate
     - merge close-by candidates (dilation by merge_radius)
     - label the vertex regions
     - degree = number of unique cell labels in the region
+
+    Label 0 (unassigned pixels, e.g. a cell Cellpose missed) is not a cell and
+    is ignored in both steps. A missing cell then shows up as a missed vertex
+    instead of a fake one or a too high degree.
 
     Returns a DataFrame with y, x and degree.
     """
@@ -105,7 +109,8 @@ def find_vertices(
     )
     block = np.sort(block, axis=0)
     changes = np.diff(block, axis=0)
-    n_labels = (changes != 0).sum(axis=0) + 1
+    # Distinct labels per block, minus label 0 (the sorted minimum) if present.
+    n_labels = (changes != 0).sum(axis=0) + 1 - (block[0] == 0)
     candidates = np.zeros(labels.shape, bool)
     candidates[:-1, :-1] = n_labels >= 3
     candidates_merged = dilation(candidates, disk(merge_radius))
@@ -118,7 +123,7 @@ def find_vertices(
         ):
             continue
         in_region = vertex_regions == region.label
-        degree = np.unique(labels[in_region]).size
+        degree = np.count_nonzero(np.unique(labels[in_region]))
         vertices.append({"y": y, "x": x, "degree": degree})
     return pd.DataFrame(vertices)
 
