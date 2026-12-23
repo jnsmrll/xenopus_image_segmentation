@@ -1,4 +1,6 @@
-# What the interior frames add to DEV
+# Historical window comparison on eight DEV frames
+
+This comparison records the detector and annotation sources at [f307687](https://github.com/jnsmrll/xenopus_image_segmentation/tree/f307687). It predates the four additional DEV reviews and the correction for unassigned pixels. For the primary 4+ measure, use the [pooled 12-frame comparison](https://github.com/jnsmrll/xenopus_image_segmentation/pull/9).
 
 The two new 0726 frames contribute **183 cells and 262 vertices**. Seventeen vertices are four-way and none are 5+. We can check whether temporal voting improves detection on these frames, but we cannot estimate 5+ recall from them.
 
@@ -34,11 +36,11 @@ Cell detection F1 is unchanged across methods within each source (95.11% origina
 
 The default and ±1 coincide on interior frames. At a video endpoint, the default takes two frames on the available side and ±1 takes only one. On the two new frames ±3 reaches about 325 s and 485 s in each direction, respectively. A strict ±30 s window would use only the current image on every DEV video.
 
-**Choice for review.** Keep the existing default as the reference until the priority between localization, counts and degree is settled. A radius of three improves count MAE on the two assisted frames but lowers their four-way F1 from 88.24% to 81.25%. The four original 5+ labels are too few to choose a window. No method or parameter has been changed here.
+**Window trade-off.** The initial comparison used the nearest two neighbors as the default. A radius of three improves count MAE on the two assisted frames but lowers their four-way F1 from 88.24% to 81.25%. The four original 5+ labels are too few to choose a window. No method or parameter has been changed here.
 
 ## Reproduction
 
-From the repository root with the completed private annotations, run the default comparison and each explicit radius.
+To reproduce the archived numbers, use the revision linked above with the completed private annotations. Run the default comparison and each explicit radius from the project root.
 
 ```sh
 uv run exp_temporal.py --split dev --include-interior
