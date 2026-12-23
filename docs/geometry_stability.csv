@@ -1,0 +1,4 @@
+method,frames,vertex_frames,high_frames,tracks,linkable,linked,changes,flip_changes,flipbacks,fb_3_4,fb_4_5+,fb_3_5+,fb_len1,fb_len2,fb_len3,high_blip,low_blip,linked_fraction,mean_track_length,flipbacks_per_100_high,flip_change_share
+geometry,74,9083,1160,1266,8099,7817,171,92,51,45,6,0,35,12,4,17,28,0.96518089,7.17456556,4.39655172,0.53801170
+guarded,74,9159,1088,1279,8168,7880,171,83,46,41,5,0,32,11,3,15,26,0.96474045,7.16106333,4.22794118,0.48538012
+reference,74,9140,986,1260,8152,7880,193,115,67,51,16,0,44,15,8,16,35,0.96663395,7.25396825,6.79513185,0.59585492

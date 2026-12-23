@@ -90,11 +90,11 @@ def neighbors(t: int, length: int, radius: int | None = None) -> tuple[int, ...]
     return tuple(s for s in range(start, start + 3) if s != t)
 
 
-def cell_cores(labels: np.ndarray) -> np.ndarray:
+def cell_cores(labels: np.ndarray, *, band: int = BAND) -> np.ndarray:
     """Lock the Cellpose interiors. Retain the deepest pixels of thin cells."""
     distance = ndi.distance_transform_edt(~find_boundaries(labels))
     depth = ndi.maximum(distance, labels, np.arange(int(labels.max()) + 1))
-    keep = distance >= np.minimum(BAND, depth)[labels]
+    keep = distance >= np.minimum(band, depth)[labels]
     return np.where(keep, labels, 0)
 
 
