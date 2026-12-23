@@ -101,14 +101,14 @@ def pool(frames):
     )
 
 
-def windows(times, length, excluded, radius=5):
+def windows(times, length, excluded, radius=5, *, context=WINDOW):
     """Contiguous neighborhoods. Never link across a gap or use an EVAL neighbor."""
     selected = sorted(
         {
             s
             for t in times
             for s in range(max(0, t - radius), min(t + radius + 1, length))
-            if all(abs(s - e) > WINDOW for e in excluded)
+            if all(abs(s - e) > context for e in excluded)
         }
     )
     if not set(times).issubset(selected):
@@ -116,13 +116,13 @@ def windows(times, length, excluded, radius=5):
     return np.split(selected, np.flatnonzero(np.diff(selected) > 1) + 1)
 
 
-def track(stack, times, predictions):
+def track(stack, times, predictions, methods=("reference", *CANDIDATES)):
     # Optional dependency from the independent stability PR. See the report.
     from stability import counts as track_counts, link
 
     images = [normalize_frame(stack[t]) for t in times]
     flows = [motion(a, b) for a, b in zip(images, images[1:])]
-    for name in ("reference", *CANDIDATES):
+    for name in methods:
         points = [predictions[t][name] for t in times]
         yield {
             "method": name,
