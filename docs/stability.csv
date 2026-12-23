@@ -1,0 +1,5 @@
+variant,frames,vertex_frames,high_frames,tracks,linkable,linked,changes,flip_changes,flipbacks,fb_3_4,fb_4_5+,fb_3_5+,fb_len1,fb_len2,fb_len3,high_blip,low_blip,vid,videos,linked_fraction,mean_track_length,flipbacks_per_100_high,flip_change_share
+cellpose,246,25565,2366,1635,24658,23930,452,322,204,184,20,0,133,52,19,71,113,all,7,0.9705,15.6361,8.6221,0.7124
+spatial,246,25168,2794,1924,24266,23244,585,438,279,243,36,0,190,60,29,105,138,all,7,0.9579,13.0811,9.9857,0.7487
+temporal_cells,246,25113,2836,1791,24207,23322,494,353,222,182,40,0,155,46,21,71,111,all,7,0.9634,14.0218,7.8279,0.7146
+temporal,246,24642,2772,1464,23758,23178,273,123,81,61,20,0,55,17,9,26,35,all,7,0.9756,16.8320,2.9221,0.4505
