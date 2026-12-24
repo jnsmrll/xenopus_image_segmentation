@@ -15,7 +15,8 @@ import tifffile
 from skimage.filters import threshold_otsu
 from skimage.morphology import dilation, disk, white_tophat
 
-from annotate_gt import DEV, TARGETS
+from annotate_gt import CROP_DEV as DEV
+from annotate_gt import TARGETS
 from evaluate import JUNCTION_TOLERANCE, bf_separation, mask_coverage, separate_mask
 from load_frames import load_stack, match_videos
 from legacy_crops import crop_gt_path, crop_tiles

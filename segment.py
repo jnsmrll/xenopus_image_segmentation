@@ -2,6 +2,7 @@
 Only the chosen methods live here. Based on experiements in exp_*.py.
 Parameters are constants so they can be saved with the results."""
 
+import argparse
 import warnings
 from collections import defaultdict
 
@@ -19,6 +20,7 @@ from skimage.segmentation import expand_labels, watershed
 from annotate_gt import DEV, EVAL, TARGETS, WALL, gt_path, vertex_path
 from evaluate import (
     cell_scores,
+    checked_vertices,
     degree_bin,
     degree_scores,
     mask_coverage,
@@ -183,6 +185,8 @@ def view_labels(layers: dict) -> None:
     pred.contour = 1  # outlines only, so the GT colors stay visible underneath
     # Vertices on top, each labeled with its degree
     for name, color in [("gt_vertices", "yellow"), ("pred_vertices", "cyan")]:
+        if not layers[name]:
+            continue
         vertices = pd.concat(layers[name], ignore_index=True)
         viewer.add_points(
             vertices[["tile", "y", "x"]].values,
@@ -198,7 +202,9 @@ def view_labels(layers: dict) -> None:
 if __name__ == "__main__":
     # Run the pipeline on the DEV or EVAL frames and score each full GT frame.
     # "dev" for tuning; "eval" only for scoring
-    SPLIT = "eval"
+    parser = argparse.ArgumentParser(description="Score the full-frame GT in napari")
+    parser.add_argument("--split", choices=["dev", "eval"], default="dev")
+    SPLIT = parser.parse_args().split
     targets = {"dev": DEV, "eval": EVAL}[SPLIT]
     rows = []
     layers = defaultdict(list)  # one list of frames per napari layer
@@ -209,7 +215,9 @@ if __name__ == "__main__":
     for vid_name in targets:
         stack, _ = load_stack(match_videos(vid_name))
         gt_frames = tifffile.imread(gt_path(vid_name))  # (frame, Y, X)
-        gt_vertices_all = pd.read_csv(vertex_path(vid_name))
+        gt_vertices_all = checked_vertices(
+            vertex_path(vid_name), targets[vid_name], allow_missing=SPLIT == "dev"
+        )
         for frame in targets[vid_name]:
             gt_frame = gt_frames[TARGETS[vid_name].index(frame)]
             prediction = frame_labels(stack[frame], METHOD, model)
@@ -220,7 +228,7 @@ if __name__ == "__main__":
                 coverage_result = mask_coverage(mask, gt_frame)
                 layers["mask"].append(mask)
             gt_labels = cells_to_labels(gt_frame > WALL)
-            gt_vertices = gt_vertices_all[gt_vertices_all["frame"] == frame]
+            gt_vertices = gt_vertices_all.get(frame)
             pred_vertices = find_vertices(prediction)
             # Number of distinct cell labels in the frame (0 = no cell)
             gt_cells = np.unique(gt_labels[gt_labels > 0]).size
@@ -232,11 +240,25 @@ if __name__ == "__main__":
                 | merge_split(gt_labels, prediction)
                 | cell_scores(gt_labels, prediction)
                 | {
-                    "gt_vertices": len(gt_vertices),
+                    "gt_vertices": len(gt_vertices)
+                    if gt_vertices is not None
+                    else np.nan,
                     "pred_vertices": len(pred_vertices),
                 }
-                | vertex_scores(gt_vertices, pred_vertices)
+                | (
+                    vertex_scores(gt_vertices, pred_vertices)
+                    if gt_vertices is not None
+                    else {}
+                )
             )
+            layers["norm"].append(frame_norm)
+            layers["gt"].append(gt_labels)
+            layers["pred"].append(prediction)
+            tile = len(layers["gt"]) - 1
+            layers["pred_vertices"].append(pred_vertices.assign(tile=tile))
+            if gt_vertices is None:
+                continue  # Exclude unreviewed frames from every vertex denominator.
+            layers["gt_vertices"].append(gt_vertices.assign(tile=tile))
             gt_rows, pred_rows = match_vertices(gt_vertices, pred_vertices)
             degrees["pairs"].append(
                 pd.DataFrame(
@@ -248,27 +270,23 @@ if __name__ == "__main__":
             )
             degrees["gt"].append(gt_vertices["degree"])
             degrees["pred"].append(pred_vertices["degree"])
-            layers["norm"].append(frame_norm)
-            layers["gt"].append(gt_labels)
-            layers["pred"].append(prediction)
-            tile = len(layers["gt"]) - 1  # slider index of this frame
-            layers["gt_vertices"].append(gt_vertices.assign(tile=tile))
-            layers["pred_vertices"].append(pred_vertices.assign(tile=tile))
     print(pd.DataFrame(rows).round(4))
     pd.DataFrame(rows).to_csv(f"docs/cell_scores_{SPLIT}_{METHOD}.csv")
 
-    # Vertex degrees pooled over all frames: per-bin scores and confusion table
-    pairs, gt_degrees, pred_degrees = (
-        pd.concat(degrees[key], ignore_index=True) for key in ["pairs", "gt", "pred"]
-    )
-    scores = degree_scores(pairs, gt_degrees, pred_degrees)
-    confusion = pd.crosstab(
-        degree_bin(pairs["gt_degree"]).rename("gt_degree"),
-        degree_bin(pairs["pred_degree"]).rename("pred_degree"),
-        dropna=False,
-    )
-    print(scores.round(3), confusion, sep="\n\n")
-    scores.round(3).to_csv(f"docs/vertex_degree_scores_{SPLIT}_{METHOD}.csv")
-    confusion.to_csv(f"docs/vertex_degree_confusion_{SPLIT}_{METHOD}.csv")
+    # Pool vertex degrees only across frames with checked annotations.
+    if degrees["pairs"]:
+        pairs, gt_degrees, pred_degrees = (
+            pd.concat(degrees[key], ignore_index=True)
+            for key in ["pairs", "gt", "pred"]
+        )
+        scores = degree_scores(pairs, gt_degrees, pred_degrees)
+        confusion = pd.crosstab(
+            degree_bin(pairs["gt_degree"]).rename("gt_degree"),
+            degree_bin(pairs["pred_degree"]).rename("pred_degree"),
+            dropna=False,
+        )
+        print(scores.round(3), confusion, sep="\n\n")
+        scores.round(3).to_csv(f"docs/vertex_degree_scores_{SPLIT}_{METHOD}.csv")
+        confusion.to_csv(f"docs/vertex_degree_confusion_{SPLIT}_{METHOD}.csv")
     view_labels(layers)
     napari.run()
