@@ -58,7 +58,9 @@ The GT scorer matches cells at IoU strictly greater than 0.5 and vertices one-to
 
 ## Timelines and stability
 
-The [timeline](temporal_timeline.csv) has one row per video, frame and radius. `time_s` is elapsed time from frame zero. `first_frame` and `last_frame` are inclusive. `cells` and `vertices` count actual detections. The separate `median_cells` and `median_vertices` columns summarize the independent single-frame counts inside the same window. They can be fractional at the ends. Medians do not change the exported masks or vertex rows.
+Git tracks the score summaries, per-frame evaluation metrics, stability measurements for short clips and window comparisons. The full-video count timeline stays local.
+
+The original `--timelines` run wrote `docs/temporal_timeline.csv` with one row per video, frame and radius. `time_s` is elapsed time from frame zero. `first_frame` and `last_frame` are inclusive. `cells` and `vertices` count actual detections. The separate `median_cells` and `median_vertices` columns summarize the independent single-frame counts inside the same window. They can be fractional at the ends. Medians do not change the exported masks or vertex rows.
 
 Across **220 frames and 218 consecutive pairs** in the two videos, the mean absolute change in the Cellpose vertex count was 1.50 and the largest jump was 7. For cells, those values were 0.67 and 4. The table excludes the transition from one video to the other.
 
