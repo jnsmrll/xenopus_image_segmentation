@@ -28,3 +28,6 @@ test/
 !docs/*.csv
 !docs/*.png
 !docs/junction_profiles.pdf
+
+# Full-video count timelines are local exports, including per-split runs.
+/docs/temporal*_timeline.csv
